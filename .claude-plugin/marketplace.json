@@ -1,0 +1,16 @@
+{
+  "name": "work-desk",
+  "owner": {
+    "name": "eksvnd951-wq"
+  },
+  "metadata": {
+    "description": "Work-desk mod for Claude Code: subagent role split, pixel-art office pane, shared memo board. Claude Code 데스크톱 앱용 작업 데스크 모드 (작업 현황 패널, 역할별 모델 배분, 세션 공유 메모판)"
+  },
+  "plugins": [
+    {
+      "name": "work-desk",
+      "source": "./",
+      "description": "Work-desk mod for Claude Code: splits work across role subagents, shows them in a pixel-art office pane, and shares a memo board across sessions. 작업 데스크: 읽기 편한 테마, 안내 줄, 작업 현황 패널(실시간 작업 흐름도·인계 표시, 계기·막대 대시보드, 카드형 메모판), 토스트, /desk·/memo, 역할별 모델 배분과 자동 인계, 세션 간 메모·요청, 세션 간 중복 작업 알림"
+    }
+  ]
+}

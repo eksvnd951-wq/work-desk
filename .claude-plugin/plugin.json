@@ -1,0 +1,91 @@
+{
+  "name": "work-desk",
+  "version": "0.9.0",
+  "description": "Work-desk mod for Claude Code: splits work across role subagents, shows them in a pixel-art office pane, and shares a memo board across sessions. 작업 데스크: 읽기 편한 테마, 안내 줄, 작업 현황 패널(실시간 작업 흐름도·인계 표시, 계기·막대 대시보드, 카드형 메모판), 토스트, /desk·/memo, 역할별 모델 배분과 자동 인계, 세션 간 메모·요청, 세션 간 중복 작업 알림",
+  "author": {
+    "name": "eksvnd951-wq"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/eksvnd951-wq/work-desk",
+  "keywords": ["subagents", "orchestration", "pixel-art", "multi-session", "memo"],
+  "repository": "https://github.com/eksvnd951-wq/work-desk",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "theme": {
+      "type": "boolean",
+      "title": "읽기 편한 테마",
+      "description": "데스크톱 앱 화면 색과 글자 크기를 읽기 편하게 바꿈",
+      "default": true
+    },
+    "band": {
+      "type": "boolean",
+      "title": "프롬프트 위 안내 줄",
+      "description": "입력창 위에 폴더·컨텍스트·지난 턴 요약을 한 줄로 표시",
+      "default": true
+    },
+    "toasts": {
+      "type": "boolean",
+      "title": "토스트 알림",
+      "description": "긴 작업 완료, 컨텍스트·사용 한도 경고를 화면 구석에 알림",
+      "default": true
+    },
+    "split": {
+      "type": "boolean",
+      "title": "역할별 모델 배분",
+      "description": "탐색(Haiku)·실무(Sonnet)·작성/검토(고급 모델) 에이전트를 등록하고, 주 모델이 일을 나눠 맡기도록 지침을 줌",
+      "default": true
+    },
+    "routeBuiltins": {
+      "type": "boolean",
+      "title": "기본 에이전트도 모델 분업",
+      "description": "Explore·web-fetch는 Haiku, general-purpose는 Sonnet, Plan은 작성·검토 모델로 돌림 (호출에 모델을 따로 준 경우는 그대로)",
+      "default": true
+    },
+    "writerModel": {
+      "type": "string",
+      "title": "작성 비서 모델",
+      "description": "제안서·보고서 핵심 문단 초안을 쓰는 비서의 모델 (출력이 길어 비용이 큼)",
+      "options": [
+        "opus",
+        "claude-fable-5-2",
+        "sonnet"
+      ],
+      "default": "opus"
+    },
+    "reviewerModel": {
+      "type": "string",
+      "title": "검토 비서 모델",
+      "description": "초안을 사용자에게 넘기기 전 검토하는 비서의 모델 (작성과 다른 모델이면 다른 시각으로 검토, 출력이 짧아 비용이 작음)",
+      "options": [
+        "claude-fable-5-2",
+        "opus",
+        "sonnet"
+      ],
+      "default": "claude-fable-5-2"
+    },
+    "board": {
+      "type": "boolean",
+      "title": "세션 공유 메모판",
+      "description": "/memo 명령과 패널의 메모판, 다른 세션 새 메모 알림",
+      "default": true
+    },
+    "boardContext": {
+      "type": "boolean",
+      "title": "메모판 자동 전달",
+      "description": "다른 세션의 새 메모(최근 7일, 최대 5개)를 다음 입력 때 Claude에게 자동으로 전달",
+      "default": true
+    },
+    "flowPane": {
+      "type": "boolean",
+      "title": "위임 시 패널 자동 열기",
+      "description": "세션에서 처음 에이전트에 일을 맡길 때 작업 현황 패널을 한 번 열어 줌",
+      "default": true
+    },
+    "dedupe": {
+      "type": "boolean",
+      "title": "세션 간 중복 작업 알림",
+      "description": "이미 변환한 문서의 .md와 다른 세션이 최근 7일 안에 조회한 웹 검색·주소를 Claude에게 알림 (좁은 조건에서만 변환 전에 거절)",
+      "default": true
+    }
+  }
+}
