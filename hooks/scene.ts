@@ -6,6 +6,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { FlowNode } from '../types'
 import { seconds, type FlowView } from './flow'
+import { L, textWidth } from './i18n'
 import { MAP, SPRITES, TH, type Sprite } from './office-art'
 import { DESKS, INTERN, deskOwner, deskStates, handFrom, interns, type DeskKey, type DeskModels, type Intern, type InternSeats } from './office'
 
@@ -89,13 +90,14 @@ const READ_TOOLS = /^(Read|NotebookRead)\b/
 const REPORT_MS = 15000
 const TROUBLE_MS = 60000
 const REST_SLOT_MS = 45000
-const RESTS: { st: Station; frames: string[]; period: number; emote?: string; label: string }[] = [
-  { st: 'seat', frames: ['back'], period: 1, label: '자리 대기' },
-  { st: 'coffee', frames: ['mug1', 'mug2', 'mug3'], period: 3, emote: '♨', label: '커피 타임' },
-  { st: 'tea', frames: ['mug1', 'mug2', 'mug3'], period: 3.6, emote: '♨', label: '차 한잔' },
-  { st: 'stretch', frames: ['leanL', 'stretch', 'leanR'], period: 2.4, label: '기지개' },
-  { st: 'sofa', frames: ['dozeA', 'dozeB'], period: 2.4, emote: 'z', label: '소파에서 쉬는 중' },
-  { st: 'seat', frames: ['back'], period: 1, label: '자리 대기' },
+// label은 언어 표(L.rest)의 키
+const RESTS: { st: Station; frames: string[]; period: number; emote?: string; label: keyof typeof L.rest }[] = [
+  { st: 'seat', frames: ['back'], period: 1, label: 'seat' },
+  { st: 'coffee', frames: ['mug1', 'mug2', 'mug3'], period: 3, emote: '♨', label: 'coffee' },
+  { st: 'tea', frames: ['mug1', 'mug2', 'mug3'], period: 3.6, emote: '♨', label: 'tea' },
+  { st: 'stretch', frames: ['leanL', 'stretch', 'leanR'], period: 2.4, label: 'stretch' },
+  { st: 'sofa', frames: ['dozeA', 'dozeB'], period: 2.4, emote: 'z', label: 'sofa' },
+  { st: 'seat', frames: ['back'], period: 1, label: 'seat' },
 ]
 
 function hash(s: string): number {
@@ -109,11 +111,11 @@ function runningAct(cur: FlowNode, nodes: FlowNode[], seat: Station, prefix = ''
   const hand = handFrom(nodes, cur)
   const task = cur.desc
   const busy = true
-  if (!cur.action || cur.action === '시작') return { st: seat, frames: ['back'], period: 1, emote: '…', status: prefix + (hand ? `← ${hand} 결과 받아 시작` : '일 받아 생각 중'), task, busy }
-  if (SHELF_TOOLS.test(cur.action)) return { st: 'shelf', frames: ['reachA', 'reachB'], period: 1.2, emote: '?', status: `${prefix}자료 찾는 중`, task, busy }
-  if (BOARD_TOOLS.test(cur.action)) return { st: 'board', frames: ['reachA', 'reachB'], period: 1.6, status: `${prefix}메모판 보는 중`, task, busy }
-  if (READ_TOOLS.test(cur.action)) return { st: seat, frames: ['read'], period: 1, status: `${prefix}서류 읽는 중`, task, busy }
-  return { st: seat, frames: ['typeA', 'typeB'], period: 0.36, status: `${prefix}컴퓨터 작업 중`, task, busy }
+  if (!cur.action) return { st: seat, frames: ['back'], period: 1, emote: '…', status: prefix + (hand ? L.handStart(hand) : L.thinking), task, busy }
+  if (SHELF_TOOLS.test(cur.action)) return { st: 'shelf', frames: ['reachA', 'reachB'], period: 1.2, emote: '?', status: `${prefix}${L.searching}`, task, busy }
+  if (BOARD_TOOLS.test(cur.action)) return { st: 'board', frames: ['reachA', 'reachB'], period: 1.6, status: `${prefix}${L.boardLook}`, task, busy }
+  if (READ_TOOLS.test(cur.action)) return { st: seat, frames: ['read'], period: 1, status: `${prefix}${L.reading}`, task, busy }
+  return { st: seat, frames: ['typeA', 'typeB'], period: 0.36, status: `${prefix}${L.typing}`, task, busy }
 }
 
 function deskAct(key: DeskKey, nodes: FlowNode[], st: ReturnType<typeof deskStates>[DeskKey], now: number, seats: InternSeats): Act {
@@ -121,27 +123,27 @@ function deskAct(key: DeskKey, nodes: FlowNode[], st: ReturnType<typeof deskStat
   if (cur) return runningAct(cur, nodes, 'seat')
   const last = st.done
   if (last && last.status === 'failed' && now - last.endedAt < TROUBLE_MS) {
-    return { st: 'seat', frames: ['troubleA', 'troubleB'], period: 1, emote: '💧', status: '막힘', task: last.desc }
+    return { st: 'seat', frames: ['troubleA', 'troubleB'], period: 1, emote: '💧', status: L.stuck, task: last.desc }
   }
   if (last && now - last.endedAt < REPORT_MS) {
-    return { st: 'report', frames: ['paper'], period: 1, emote: '!', status: '부장에게 보고 중', task: last.desc }
+    return { st: 'report', frames: ['paper'], period: 1, emote: '!', status: L.reporting, task: last.desc }
   }
   const pick = RESTS[hash(`${key}:${Math.floor(now / REST_SLOT_MS)}`) % RESTS.length] ?? RESTS[0]!
-  return { st: pick.st, frames: pick.frames, period: pick.period, emote: pick.emote, status: pick.label, task: last ? `지난 일: ${last.desc}` : undefined }
+  return { st: pick.st, frames: pick.frames, period: pick.period, emote: pick.emote, status: L.rest[pick.label], task: last ? L.lastTask(last.desc) : undefined }
 }
 
 // 인턴: 맡은 일이 있으면 그 일, 없으면 인턴 책상에서 대기 (의자를 늘 채움)
 function internAct(i: Intern, nodes: FlowNode[]): Act {
-  if (i.node) return runningAct(i.node, nodes, 'iseat', i.helps ? `${i.helps} 지원 · ` : '')
-  return { st: 'iseat', frames: ['back'], period: 1, status: '대기' }
+  if (i.node) return runningAct(i.node, nodes, 'iseat', i.helps ? L.helpsPrefix(i.helps) : '')
+  return { st: 'iseat', frames: ['back'], period: 1, status: L.idle }
 }
 
 function bossAct(view: FlowView, busy: number): Act {
   const main = view.nodes.find(n => n.id === 'main')
   const on = main?.status === 'running'
-  if (busy > 0) return { st: 'seat', frames: ['stand'], period: 1, emote: '!', status: `지시 중 · 근무 ${busy}명`, busy: on }
-  if (on) return { st: 'seat', frames: ['stand'], period: 1, emote: '…', status: main?.action ? `직접 처리: ${main.action}` : '생각 중', busy: true }
-  return { st: 'seat', frames: ['mug1', 'mug2', 'mug3'], period: 4, status: '커피 마시며 대기' }
+  if (busy > 0) return { st: 'seat', frames: ['stand'], period: 1, emote: '!', status: L.bossBusy(busy), busy: on }
+  if (on) return { st: 'seat', frames: ['stand'], period: 1, emote: '…', status: main?.action ? L.bossSelf(main.action) : L.bossThinking, busy: true }
+  return { st: 'seat', frames: ['mug1', 'mug2', 'mug3'], period: 4, status: L.bossCoffee }
 }
 
 type Plan = { who: Who; act: Act }
@@ -253,7 +255,7 @@ export async function officeView($: EngineInterface): Promise<OfficeState> {
 // ── 그리기 ──────────────────────────────────────────────────────────────
 const S = 22.4 / TH // 캐릭터 도트 → 지도 칸 (키 22.4칸)
 const rankOf = (w: Who): string => (isIntern(w) ? 'intern' : w)
-const titleOf = (w: Who): string => (w === 'boss' ? '부장' : isIntern(w) ? INTERN.title : (DESKS.find(d => d.key === w)?.title ?? ''))
+const titleOf = (w: Who): string => (w === 'boss' ? L.title.boss : isIntern(w) ? INTERN.title : (DESKS.find(d => d.key === w)?.title ?? ''))
 const colorOf = (w: Who): string => (w === 'boss' ? '#2b5c8a' : isIntern(w) ? INTERN.color : (DESKS.find(d => d.key === w)?.color ?? '#5a5751'))
 // 추가 동작 그림이 아직 없으면 기본 그림으로
 const FALLBACK: Record<string, string> = {
@@ -408,9 +410,11 @@ export function sceneSvg(view: FlowView, office: OfficeState, width: number, mod
     const work = p.act.busy
       ? `<rect x="-7" y="-10.2" width="14" height="2.6" rx="1.3" class="wkt" stroke="${color}"/><rect x="-7" y="-10.2" width="5" height="2.6" rx="1.3" fill="${color}" class="wkb" style="animation-delay:${(-((now / 1000) % 2.2)).toFixed(2)}s"/>`
       : ''
+    // 이름표 폭: 두 글자 직급이면 16, 긴 이름(영어 등)은 글 폭만큼 넓힘
+    const tagW = Math.max(16, Math.ceil(textWidth(titleOf(p.who), 5) + 4))
     const label = (x: number, y: number): string =>
-      `<g transform="translate(${x} ${y.toFixed(1)})">${work}<rect x="-8" y="-6" width="16" height="7" rx="2" class="tag" stroke="${color}"/><text x="0" y="-0.6" class="tgt">${titleOf(p.who)}</text></g>` +
-      emoteSvg(p.act.emote, x + 10, y + 1, now)
+      `<g transform="translate(${x} ${y.toFixed(1)})">${work}<rect x="${-tagW / 2}" y="-6" width="${tagW}" height="7" rx="2" class="tag" stroke="${color}"/><text x="0" y="-0.6" class="tgt">${esc(titleOf(p.who))}</text></g>` +
+      emoteSvg(p.act.emote, x + Math.max(10, tagW / 2 + 2), y + 1, now) // 이름표가 넓으면(영어 등) 말풍선을 오른쪽으로 비킴
     // 도착한 모습의 이름표: 누운 사람은 몸을 가리지 않게 조금 더 위로
     const here = label(dx, dy - sampleH - (lying ? 6 : 3))
     // 걷는 모습은 늘 앞에, 도착한 모습은 의자·소파·부장 책상 뒤에 (같은 이동 애니메이션을 둘 다 씀)
@@ -431,7 +435,7 @@ export function sceneSvg(view: FlowView, office: OfficeState, width: number, mod
     return [
       `<rect x="4" y="${y + 2}" width="4" height="8" rx="1" fill="${color}"/>`,
       `<text x="11" y="${y + 8.6}" class="rl">${esc(left)}</text>`,
-      `<text x="96" y="${y + 8.6}" class="rr">${esc(fit(right, MAP.w - 100, 6.6))}</text>`,
+      `<text x="${L.rosterX}" y="${y + 8.6}" class="rr">${esc(fit(right, MAP.w - L.rosterX - 4, 6.6))}</text>`,
     ].join('')
   }
   const rows: string[] = []
@@ -439,17 +443,17 @@ export function sceneSvg(view: FlowView, office: OfficeState, width: number, mod
     const desk = p.who === 'boss' ? undefined : st[p.who as DeskKey]
     const cur = desk ? deskOwner(desk, seats) : undefined
     const model = p.who === 'boss' ? '' : cur?.model || desk?.done?.model || models[p.who as DeskKey]
-    const duty = p.who === 'boss' ? '지휘' : DESKS.find(d => d.key === p.who)?.duty ?? ''
+    const duty = p.who === 'boss' ? L.duty.main : DESKS.find(d => d.key === p.who)?.duty ?? ''
     const more = (desk?.running.length ?? 1) - 1
-    const time = cur ? ` · ${seconds(now - cur.startedAt)}${more > 0 ? ` · 외 ${more}건은 인턴 지원` : ''}` : ''
+    const time = cur ? ` · ${seconds(now - cur.startedAt)}${more > 0 ? L.internExtra(more) : ''}` : ''
     rows.push(row(i, colorOf(p.who), `${titleOf(p.who)} · ${duty}${model ? ` · ${model}` : ''}`, `${p.act.status}${time}${p.act.task ? ` — ${p.act.task}` : ''}`))
   })
   const busyI = its.filter(i => i.node)
   rows.push(
     row(rows.length, INTERN.color, `${INTERN.title} ×${INTERN.seats} · ${INTERN.duty}`,
       busyI.length
-        ? `근무 ${busyI.length}명${staff.extra ? ` · 외 ${staff.extra}건 대기` : ''} — ${busyI.map(i => `${i.node!.desc}${i.helps ? `(${i.helps} 지원)` : ''}`).join(' / ')}`
-        : '모두 자리 대기'),
+        ? L.internRow(busyI.length, staff.extra, busyI.map(i => `${i.node!.desc}${i.helps ? L.internHelpTag(i.helps) : ''}`).join(' / '))
+        : L.allIdle),
   )
   const H = top + rows.length * rowH + 2
   const W = MAP.w

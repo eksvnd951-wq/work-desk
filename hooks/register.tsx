@@ -25,10 +25,10 @@ import { officeView, officeWalking, sceneAlt, sceneSvgFit, syncOffice } from './
 import type { DeskModels } from './office'
 import { makeColors } from './make-colors.js'
 import { NO_SAVINGS, addAgentTurn, mainLabel, savedUsd, usd } from './savings'
+import { L, duration, resolveLang, setLang } from './i18n'
 
 // ── 상태 ────────────────────────────────────────────────────────────────
 const PANE = 'work-desk'
-const PANE_TITLE = '작업 현황'
 const EMPTY: DeskStats = {
   turns: 0,
   tools: 0,
@@ -47,8 +47,8 @@ const savings = atom({ plugin: 'work-desk', key: 'savings' } as const, NO_SAVING
 const isBandHidden = atom({ plugin: 'work-desk', key: 'isBandHidden' } as const, false)
 
 // ── 읽기 편한 테마 ─────────────────────────────────────────────────────
-export const { theme, problems: themeProblems } = makeColors({
-  label: '작업 데스크',
+// 테마 이름(label)만 언어에 따라 바뀜
+const THEME_DEF = {
   roles: { accent: '#2b5c8a', danger: '#b23a30', success: '#3f7d3a', warning: '#a8701a', pro: '#6b4f96' },
   light: {
     gray: {
@@ -75,89 +75,107 @@ export const { theme, problems: themeProblems } = makeColors({
       },
     },
   },
-})
-const LOOK: ThemeSetArgs = { colors: theme }
-const LOOK_STYLED: ThemeSetArgs = {
-  colors: theme,
-  style: { Text: { fontSize: 15, lineHeight: 25 } },
 }
+export const { theme, problems: themeProblems } = makeColors({ label: '작업 데스크', ...THEME_DEF })
+const looks = (colors: typeof theme): { plain: ThemeSetArgs; styled: ThemeSetArgs } => ({
+  plain: { colors },
+  styled: { colors, style: { Text: { fontSize: 15, lineHeight: 25 } } },
+})
 
 // ── 역할별 에이전트: 주 모델이 지휘하고 일을 나눠 주고받음 ───────────────
 type Role = {
   name: 'scout' | 'worker' | 'writer' | 'reviewer'
-  label: string
+  readonly label: string
   heavy: boolean
   model: string
   tools: readonly string[]
   description: string
-  prompt: string
+  readonly prompt: string
 }
 
-const REPORT_RULE = [
-  'Reply to the orchestrator, not to the user: plain Korean 개조식, no greeting, no restating the task. Name every file you used by its full path.',
-  "If you have the read_board tool, check the shared board (notes from the user's other sessions) before concluding a fact is missing. If you have share_note and you settled a durable fact (deadline, file path, decision, checked number), post it there in one Korean line.",
-].join('\n')
+// 언어에 따라 바뀌는 글은 L에서 읽으므로, 등록할 때(setLang 뒤) 만듦
+const reportRule = (): string =>
+  [
+    `Reply to the orchestrator, not to the user: ${L.reportStyle}, no greeting, no restating the task. Name every file you used by its full path.`,
+    `If you have the read_board tool, check the shared board (notes from the user's other sessions) before concluding a fact is missing. If you have share_note and you settled a durable fact (deadline, file path, decision, checked number), post it there in ${L.oneLine}.`,
+  ].join('\n')
 
 const ROLES: readonly Role[] = [
   {
     name: 'scout',
-    label: '탐색',
+    get label() {
+      return L.duty.scout ?? 'scout'
+    },
     heavy: false,
     model: 'haiku',
     tools: ['Read', 'Grep', 'Glob', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch'],
     description:
       'Light, cheap (Haiku). Find files, read many files or documents and pull out the facts asked for, look things up on the web, convert documents to text, and look up what the user\'s other Claude sessions already worked out (their transcripts). Read-only. Use it before writing or deciding, so the main context stays small.',
-    prompt: [
-      'You are the scout of a team of models. You gather facts; you never edit or create project files.',
-      'Search narrowly, read only the parts you need (offset/limit), and stop once the question is answered.',
-      'Return a short structured summary: the facts asked for, each with its source (path and line, page, or URL). Say plainly what you could not find.',
-      REPORT_RULE,
-    ].join('\n'),
+    get prompt() {
+      return [
+        'You are the scout of a team of models. You gather facts; you never edit or create project files.',
+        'Search narrowly, read only the parts you need (offset/limit), and stop once the question is answered.',
+        'Return a short structured summary: the facts asked for, each with its source (path and line, page, or URL). Say plainly what you could not find.',
+        reportRule(),
+      ].join('\n')
+    },
   },
   {
     name: 'worker',
-    label: '실무',
+    get label() {
+      return L.duty.worker ?? 'worker'
+    },
     heavy: false,
     model: 'sonnet',
     tools: ['Read', 'Write', 'Edit', 'Grep', 'Glob', 'Bash', 'PowerShell', 'NotebookEdit'],
     description:
       'Mid-cost (Sonnet). Mechanical execution once the plan is clear: format conversion, bulk or repetitive edits, building tables, running scripts, tidying files. Give it exact files and instructions.',
-    prompt: [
-      'You are the worker of a team of models. You carry out a plan that is already decided; you do not redesign it.',
-      'Do exactly what the brief asks, on the files it names. If the brief is ambiguous or a step would change something it did not name, stop and report the question instead of guessing.',
-      'Return what you changed (file, what), what you ran and its result, and anything left undone.',
-      REPORT_RULE,
-    ].join('\n'),
+    get prompt() {
+      return [
+        'You are the worker of a team of models. You carry out a plan that is already decided; you do not redesign it.',
+        'Do exactly what the brief asks, on the files it names. If the brief is ambiguous or a step would change something it did not name, stop and report the question instead of guessing.',
+        'Return what you changed (file, what), what you ran and its result, and anything left undone.',
+        reportRule(),
+      ].join('\n')
+    },
   },
   {
     name: 'writer',
-    label: '작성',
+    get label() {
+      return L.duty.writer ?? 'writer'
+    },
     heavy: true,
     model: 'heavy',
     tools: ['Read', 'Grep', 'Glob', 'Write', 'Edit'],
     description:
       'Strong model (Opus by default). Draft the core text that needs the best reasoning: proposal or report sections, research design, abstracts, key arguments. Give it the materials (paths, facts from scout) and the required form and length.',
-    prompt: [
-      'You are the writer of a team of models: you draft the core text of research documents (proposals, reports, papers).',
-      "Follow the user's instructions files (CLAUDE.md): field-standard terminology, 개조식, numbers with their conditions. Do not invent references or figures; use only the materials given or read.",
-      'Write the draft into the file the brief names, or return it whole if none is named. Then list the assumptions you made and the facts still missing.',
-      REPORT_RULE,
-    ].join('\n'),
+    get prompt() {
+      return [
+        'You are the writer of a team of models: you draft the core text of research documents (proposals, reports, papers).',
+        `Follow the user's instructions files (CLAUDE.md): ${L.writerRules}. Do not invent references or figures; use only the materials given or read.`,
+        'Write the draft into the file the brief names, or return it whole if none is named. Then list the assumptions you made and the facts still missing.',
+        reportRule(),
+      ].join('\n')
+    },
   },
   {
     name: 'reviewer',
-    label: '검토',
+    get label() {
+      return L.duty.reviewer ?? 'reviewer'
+    },
     heavy: true,
     model: 'heavy',
     tools: ['Read', 'Grep', 'Glob'],
     description:
       "Top model (Fable by default), a second view from a different model than the writer. Review a draft or a finished change before it reaches the user: correctness, terminology and style against the user's rules, consistency, missing pieces. Read-only; returns a ranked list of issues.",
-    prompt: [
-      'You are the reviewer of a team of models. You read; you never edit.',
-      "Check the named draft or change against the task, the user's instructions files (CLAUDE.md, a project 용어집 if there is one) and the facts it relies on.",
-      'Return a ranked list of issues, most serious first: where (file and line or section), what is wrong, and the fix. Say "문제 없음" when you find none. Do not rewrite the document.',
-      REPORT_RULE,
-    ].join('\n'),
+    get prompt() {
+      return [
+        'You are the reviewer of a team of models. You read; you never edit.',
+        `Check the named draft or change against the task, the user's instructions files (CLAUDE.md, ${L.glossary}) and the facts it relies on.`,
+        `Return a ranked list of issues, most serious first: where (file and line or section), what is wrong, and the fix. Say "${L.noIssues}" when you find none. Do not rewrite the document.`,
+        reportRule(),
+      ].join('\n')
+    },
   },
 ]
 
@@ -260,16 +278,17 @@ function handoffTip(role: string, status: string): string | null {
 }
 
 // ── 세션 간 정보 공유 원칙 ───────────────────────────────────────────
-const SHARE_TEXT = [
-  '# Shared knowledge across sessions (work-desk mod)',
-  "Principle: the user should not have to give you again what another of their sessions already has; re-entering it wastes their time and tokens.",
-  '- Before asking the user for background, facts, decisions or file locations, check in this order: notes from the shared board that arrive beside the prompt; the other sessions (list_sessions, search_session_transcripts, list_events: hand the reading to work-desk:scout so your context stays small); the project memory. Ask the user only for what none of these has.',
-  '- When something durable is settled here (a decision, a term, a deadline, a file path, a checked number), post it at once with the share_note tool: one specific line in Korean, with the project or document it belongs to. Do this without being asked. Do not post progress, guesses or anything sensitive.',
-  '- Mention what you took from another session in one short clause, so the user knows where it came from.',
-  "- Work that belongs to another of the user's sessions (another project or document) is not redone here: hand it over with share_note, `to` set to that session's folder name; the board delivers it to that session as a REQUEST. Tell the user in one line where it went.",
-  '- A REQUEST from another session arriving beside the prompt is work handed to this session: say in one line what arrived and from where, and take it up when it fits the current work or the user agrees.',
-  '- The role agents can read the board (read_board) and post to it; still put the board facts they need into their brief.',
-].join('\n')
+const shareText = (): string =>
+  [
+    '# Shared knowledge across sessions (work-desk mod)',
+    "Principle: the user should not have to give you again what another of their sessions already has; re-entering it wastes their time and tokens.",
+    '- Before asking the user for background, facts, decisions or file locations, check in this order: notes from the shared board that arrive beside the prompt; the other sessions (list_sessions, search_session_transcripts, list_events: hand the reading to work-desk:scout so your context stays small); the project memory. Ask the user only for what none of these has.',
+    `- When something durable is settled here (a decision, a term, a deadline, a file path, a checked number), post it at once with the share_note tool: ${L.shareLine}, with the project or document it belongs to. Do this without being asked. Do not post progress, guesses or anything sensitive.`,
+    '- Mention what you took from another session in one short clause, so the user knows where it came from.',
+    "- Work that belongs to another of the user's sessions (another project or document) is not redone here: hand it over with share_note, `to` set to that session's folder name; the board delivers it to that session as a REQUEST. Tell the user in one line where it went.",
+    '- A REQUEST from another session arriving beside the prompt is work handed to this session: say in one line what arrived and from where, and take it up when it fits the current work or the user agrees.',
+    '- The role agents can read the board (read_board) and post to it; still put the board facts they need into their brief.',
+  ].join('\n')
 
 // ── 도우미 ──────────────────────────────────────────────────────────────
 const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
@@ -279,21 +298,7 @@ const bar = (percent: number, width = 10): string => {
   return '■'.repeat(filled) + '□'.repeat(width - filled)
 }
 
-const duration = (ms: number): string => {
-  const s = Math.max(0, Math.round(ms / 1000))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const sec = s % 60
-  if (h > 0) return `${h}시간 ${m}분`
-  if (m > 0) return `${m}분 ${sec}초`
-  return `${sec}초`
-}
-
-const LIMIT_NAMES: Record<string, string> = {
-  five_hour: '5시간 한도',
-  seven_day: '7일 한도',
-  spend_limit: '지출 한도',
-}
+const limitName = (kind: string): string => L.limit[kind] ?? kind
 
 async function usageOf($: EngineInterface): Promise<SessionUsage | null> {
   try {
@@ -308,28 +313,26 @@ async function summaryLines($: EngineInterface): Promise<string[]> {
   const usage = await usageOf($)
   const cwd = await $.session.cwd()
   const now = await $.clock.now()
-  const lines: string[] = [`폴더: ${baseName(cwd)}`]
+  const lines: string[] = [L.folder(baseName(cwd))]
   if (usage) {
-    lines.push(`경과 시간: ${duration(now - usage.startedAt)}`)
+    lines.push(L.elapsed(duration(now - usage.startedAt)))
     const pct = usage.context.percent
-    if (pct !== undefined) lines.push(`컨텍스트: ${bar(pct)} ${pct}%`)
+    if (pct !== undefined) lines.push(`${L.context}: ${bar(pct)} ${pct}%`)
     for (const r of usage.rateLimits) {
-      lines.push(`${LIMIT_NAMES[r.kind] ?? r.kind}: ${bar(r.percentUsed)} ${r.percentUsed}%`)
+      lines.push(`${limitName(r.kind)}: ${bar(r.percentUsed)} ${r.percentUsed}%`)
     }
   }
-  lines.push(`턴 ${s.turns}회 · 도구 호출 ${s.tools}회`)
-  if (s.lastTurn) lines.push(`지난 턴: ${duration(s.lastTurn.seconds * 1000)} · 도구 ${s.lastTurn.tools}회`)
+  lines.push(L.turnsTools(s.turns, s.tools))
+  if (s.lastTurn) lines.push(L.lastTurnLine(duration(s.lastTurn.seconds * 1000), s.lastTurn.tools))
   const roles = ROLES.map(r => `${r.label} ${s.byRole[r.name] ?? 0}`).join(' · ')
-  lines.push(`역할 위임: ${roles} · 기타 ${s.byRole.other ?? 0}`)
+  lines.push(`${L.delegated}: ${roles} · ${L.duty.other} ${s.byRole.other ?? 0}`)
   const sv = await read($, savings)
-  {
-    lines.push(`절약(추정): ${usd(savedUsd(sv))} (${mainLabel(sv)} 단가 기준) · 대신 읽음 ${kTokens(sv.off)} 토큰 · 보고로 받음 약 ${kTokens(sv.report)} · 에이전트 ${sv.runs}회`)
-  }
+  lines.push(L.savedLine(usd(savedUsd(sv)), mainLabel(sv), kTokens(sv.off), kTokens(sv.report), sv.runs))
   return lines
 }
 
 async function openPane($: EngineInterface) {
-  return $.ui.open({ id: PANE, title: PANE_TITLE })
+  return $.ui.open({ id: PANE, title: L.paneTitle })
 }
 
 async function warnOnce($: EngineInterface, show: boolean, key: string, text: string) {
@@ -343,7 +346,7 @@ async function runDesk($: EngineInterface) {
   await openPane($)
   const lines = await summaryLines($)
   return {
-    text: ['작업 현황 (사용량은 추정치)', ...lines.map(l => `  ${l}`)].join('\n'),
+    text: [L.deskHead, ...lines.map(l => `  ${l}`)].join('\n'),
     isTextDisplayOnly: true as const,
   }
 }
@@ -351,10 +354,10 @@ async function runDesk($: EngineInterface) {
 async function shareCommand($: EngineInterface, args: string) {
   if (args.trim() === '') {
     await openPane($)
-    return { text: '작업 현황 패널의 공유 메모판을 열었음. 올리려면 /memo 내용', isTextDisplayOnly: true as const }
+    return { text: L.memoOpened, isTextDisplayOnly: true as const }
   }
   const note = await postNote($, args)
-  const head = note.to ? `${note.to} 세션에 요청 보냄` : '메모판에 올림'
+  const head = note.to ? L.sentTo(note.to) : L.posted
   return { text: `${head}: ${note.text}`, isTextDisplayOnly: true as const }
 }
 
@@ -371,7 +374,7 @@ async function readBoardTool($: EngineInterface, query: string) {
 async function memoFromPane($: EngineInterface, value: string) {
   if (value.trim() === '') return
   const note = await postNote($, value)
-  $.ui.toast(note.to ? `${note.to} 세션에 요청 보냄` : '메모판에 올림', { timeoutMs: 3000 })
+  $.ui.toast(note.to ? L.sentTo(note.to) : L.posted, { timeoutMs: 3000 })
 }
 
 // 패널 대시보드에 넣을 값
@@ -381,8 +384,8 @@ async function dashData($: EngineInterface): Promise<DashData> {
   const now = await $.clock.now()
   const gauges: DashData['gauges'] = []
   if (usage) {
-    if (usage.context.percent !== undefined) gauges.push({ label: '컨텍스트', pct: usage.context.percent })
-    for (const r of usage.rateLimits) gauges.push({ label: LIMIT_NAMES[r.kind] ?? r.kind, pct: r.percentUsed })
+    if (usage.context.percent !== undefined) gauges.push({ label: L.context, pct: usage.context.percent })
+    for (const r of usage.rateLimits) gauges.push({ label: limitName(r.kind), pct: r.percentUsed })
   }
   const sv = await read($, savings)
   return {
@@ -394,7 +397,7 @@ async function dashData($: EngineInterface): Promise<DashData> {
     lastTurn: s.lastTurn,
     roles: [
       ...ROLES.map(r => ({ label: r.label, color: roleColor(r.name), count: s.byRole[r.name] ?? 0 })),
-      { label: '기타', color: roleColor('other'), count: s.byRole.other ?? 0 },
+      { label: L.duty.other ?? 'other', color: roleColor('other'), count: s.byRole.other ?? 0 },
     ],
     models: Object.entries(s.byModel)
       .sort((a, b) => b[1].output - a[1].output)
@@ -409,6 +412,10 @@ async function syncNow($: EngineInterface): Promise<void> {
 
 // ── 등록 ────────────────────────────────────────────────────────────────
 export const register: Register = (on, options) => {
+  // 언어: auto면 시스템 로캘(ko·ja·zh, 그 밖은 영어). 화면 글·Claude에게 보내는 글이 모두 이 표를 씀
+  const lang = resolveLang(options.language)
+  setLang(lang)
+  const look = looks(lang === 'ko' ? theme : makeColors({ label: L.themeLabel, ...THEME_DEF }).theme)
   const useTheme = options.theme !== false
   const useBand = options.band !== false
   const useToasts = options.toasts !== false
@@ -443,10 +450,10 @@ export const register: Register = (on, options) => {
     }
     await $.command.register({
       name: 'desk',
-      description: '작업 현황 패널을 열고 현재 세션 요약을 보여 줌 (/현황)',
+      description: L.cmdDesk,
     })
     try {
-      await $.command.register({ name: '현황', description: '작업 현황 패널 열기와 세션 요약' })
+      await $.command.register({ name: '현황', description: L.cmdDeskKo })
     } catch {
       // 한글 명령 이름을 받지 않는 빌드에서는 /desk만 씀
     }
@@ -454,17 +461,16 @@ export const register: Register = (on, options) => {
     if (useBoard) {
       await $.command.register({
         name: 'memo',
-        description: '세션 공유 메모판에 메모 올리기 (내용 없이 입력하면 메모판 열기)',
-        argumentHint: '[@폴더] [메모 내용]',
+        description: L.cmdMemo,
+        argumentHint: L.memoHint,
       })
       await $.tool.register({
         name: 'share_note',
-        description:
-          "Post a short note to the shared board that all of the user's Claude sessions read (decisions, terms, deadlines, file locations). Use when the user asks to share something with other sessions, or to put it on the board (메모판).",
+        description: L.shareDesc,
         inputSchema: {
           type: 'object',
           properties: {
-            text: { type: 'string', description: 'The note, in Korean, at most 500 characters' },
+            text: { type: 'string', description: L.noteField },
             to: {
               type: 'string',
               description: "Optional: the folder name of the session this is meant for (hands work to that session as a request). Leave out for a fact every session may use.",
@@ -507,9 +513,9 @@ export const register: Register = (on, options) => {
 
     if (useTheme) {
       try {
-        await $.theme.set(LOOK_STYLED)
+        await $.theme.set(look.styled)
       } catch {
-        await $.theme.set(LOOK)
+        await $.theme.set(look.plain)
       }
     }
 
@@ -539,7 +545,7 @@ export const register: Register = (on, options) => {
     if (!e.tools.includes('Agent')) return composed
     const added = [
       ...(useSplit ? [{ id: 'work-desk:split', text: splitText(models), scope: 'session' as const }] : []),
-      ...(useBoard ? [{ id: 'work-desk:share', text: SHARE_TEXT, scope: 'session' as const }] : []),
+      ...(useBoard ? [{ id: 'work-desk:share', text: shareText(), scope: 'session' as const }] : []),
     ]
     return { sections: [...composed.sections, ...added] }
   })
@@ -628,17 +634,17 @@ export const register: Register = (on, options) => {
     await update($, stats, cur => ({ ...cur, turns: cur.turns + 1, lastTurn: { seconds, tools } }))
 
     if (useToasts && !e.isAborted && seconds >= 90) {
-      $.ui.toast(`작업 완료: ${duration(e.durationMs)}, 도구 ${tools}회`, { timeoutMs: 6000 })
+      $.ui.toast(L.toastDone(duration(e.durationMs), tools), { timeoutMs: 6000 })
     }
 
     const usage = await usageOf($)
     if (usage) {
       const pct = usage.context.percent ?? 0
-      if (pct >= 85) await warnOnce($, useToasts, 'ctx85', `컨텍스트 ${pct}% 사용: /compact 또는 새 세션 권장`)
-      else if (pct >= 70) await warnOnce($, useToasts, 'ctx70', `컨텍스트 ${pct}% 사용: 곧 /compact 고려`)
+      if (pct >= 85) await warnOnce($, useToasts, 'ctx85', L.ctx85(pct))
+      else if (pct >= 70) await warnOnce($, useToasts, 'ctx70', L.ctx70(pct))
       for (const r of usage.rateLimits) {
         if (r.percentUsed >= 80) {
-          await warnOnce($, useToasts, `limit-${r.kind}`, `${LIMIT_NAMES[r.kind] ?? r.kind} ${r.percentUsed}% 사용`)
+          await warnOnce($, useToasts, `limit-${r.kind}`, L.limitUsed(limitName(r.kind), r.percentUsed))
         }
       }
     }
@@ -656,20 +662,20 @@ export const register: Register = (on, options) => {
     const cwd = await $.session.cwd()
     const parts: string[] = [`📁 ${baseName(cwd)}`]
     const pct = usage?.context.percent
-    if (pct !== undefined) parts.push(`컨텍스트 ${pct}%`)
+    if (pct !== undefined) parts.push(`${L.context} ${pct}%`)
     const five = usage?.rateLimits.find(r => r.kind === 'five_hour')
-    if (five) parts.push(`5시간 한도 ${five.percentUsed}%`)
+    if (five) parts.push(`${limitName('five_hour')} ${five.percentUsed}%`)
     const busy = busyDesks(await flowView($))
     if (busy) parts.push(busy)
-    else if (s.lastTurn) parts.push(`지난 턴 ${duration(s.lastTurn.seconds * 1000)} · 도구 ${s.lastTurn.tools}회`)
+    else if (s.lastTurn) parts.push(L.bandLast(duration(s.lastTurn.seconds * 1000), s.lastTurn.tools))
     const sv = await read($, savings)
-    parts.push(`💰 절약 ${usd(savedUsd(sv))} · 대신 읽음 ${kTokens(sv.off)} · 에이전트 ${sv.runs}회`)
+    parts.push(L.bandSaved(usd(savedUsd(sv)), kTokens(sv.off), sv.runs))
 
     return (
       <Box flexDirection="row" gap={1}>
         <Text dimColor>{parts.join('  ·  ')}</Text>
-        <Button key="open" label="현황 패널" onPress={() => void openPane($)} />
-        <Button key="hide" label="숨기기" onPress={() => update($, isBandHidden, () => true)} />
+        <Button key="open" label={L.openPane} onPress={() => void openPane($)} />
+        <Button key="hide" label={L.hide} onPress={() => update($, isBandHidden, () => true)} />
       </Box>
     )
   })
@@ -681,7 +687,7 @@ export const register: Register = (on, options) => {
     const lines = await summaryLines($)
 
     if (e.props.placement === 'widget') {
-      return <Text>{lines.find(l => l.startsWith('컨텍스트')) ?? lines[0]}</Text>
+      return <Text>{lines.find(l => l.startsWith(L.context)) ?? lines[0]}</Text>
     }
 
     const isHidden = await read($, isBandHidden)
@@ -698,9 +704,9 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Box flexDirection="row" gap={1}>
-            <Text bold>사무실 (실시간)</Text>
+            <Text bold>{L.officeHead}</Text>
             {view.nodes.some(n => n.status === 'done' || n.status === 'failed') && (
-              <Button key="clear-flow" label="지난 기록 지우기" onPress={() => clearFlow($)} />
+              <Button key="clear-flow" label={L.clearFlow} onPress={() => clearFlow($)} />
             )}
           </Box>
           {canDraw && Svg ? (
@@ -712,8 +718,8 @@ export const register: Register = (on, options) => {
 
         <Box flexDirection="column">
           <Box flexDirection="row" gap={1}>
-            <Text bold>세션 현황</Text>
-            <Text dimColor>📁 {folder} · 추정치</Text>
+            <Text bold>{L.sessionHead}</Text>
+            <Text dimColor>{`📁 ${folder} · ${L.estimate}`}</Text>
           </Box>
           {canDraw && Svg ? (
             <Svg source={statusSvg(d, drawWidth)} alt={dashAlt(d)} width={drawWidth} />
@@ -725,20 +731,20 @@ export const register: Register = (on, options) => {
         {useBoard && (
           <Box flexDirection="column" gap={1}>
             <Box flexDirection="row" justifyContent="space-between" gap={1}>
-              <Text bold>공유 메모판 (모든 세션)</Text>
-              {notes.length > 0 && <Button key="clear-board" label="모두 지우기" onPress={() => clearNotes($)} />}
+              <Text bold>{L.boardHead}</Text>
+              {notes.length > 0 && <Button key="clear-board" label={L.clearAll} onPress={() => clearNotes($)} />}
             </Box>
             <Input
               key="memo-input"
-              placeholder="메모 올리기 · @폴더 로 시작하면 그 세션에 요청"
-              submitLabel="올리기"
+              placeholder={L.memoPlaceholder}
+              submitLabel={L.submit}
               value=""
               onSubmit={v => void memoFromPane($, v)}
             />
-            {notes.length === 0 && <Text dimColor>아직 없음 · 확정된 결정·마감·경로를 올리면 모든 세션이 읽음</Text>}
+            {notes.length === 0 && <Text dimColor>{L.boardEmpty}</Text>}
             {notes.map(n => {
               const forMe = isForMe(n, folder)
-              const head = `${forMe ? '📨 요청 · ' : n.to ? '➜ ' : ''}${n.from}${n.to ? ` → ${n.to}` : ''} · ${stamp(n.at)}`
+              const head = `${forMe ? L.requestTag : n.to ? '➜ ' : ''}${n.from}${n.to ? ` → ${n.to}` : ''} · ${stamp(n.at)}`
               return (
                 <Box
                   key={`note-${n.id}`}
@@ -751,7 +757,7 @@ export const register: Register = (on, options) => {
                     <Text dimColor size="footnote" wrap="truncate-end">
                       {head}
                     </Text>
-                    <Button key={`del-${n.id}`} label="지우기" onPress={() => removeNote($, n.id)} />
+                    <Button key={`del-${n.id}`} label={L.remove} onPress={() => removeNote($, n.id)} />
                   </Box>
                   <Text wrap="wrap">{n.text}</Text>
                 </Box>
@@ -762,23 +768,21 @@ export const register: Register = (on, options) => {
 
         {canDraw && Svg ? (
           <Box flexDirection="column">
-            <Text bold>활동</Text>
-            <Svg source={activitySvg(d, drawWidth)} alt={`모델 ${d.models.length}종 사용`} width={drawWidth} />
+            <Text bold>{L.activity}</Text>
+            <Svg source={activitySvg(d, drawWidth)} alt={L.modelsAlt(d.models.length)} width={drawWidth} />
           </Box>
         ) : (
           <Box flexDirection="column">
-            <Text bold>모델별 사용 (이 세션)</Text>
-            {d.models.length === 0 && <Text dimColor>아직 없음</Text>}
+            <Text bold>{L.modelsHead}</Text>
+            {d.models.length === 0 && <Text dimColor>{L.none}</Text>}
             {d.models.map(m => (
-              <Text>
-                {m.name}: {m.runs}회 · 입력 {kTokens(m.input)} · 출력 {kTokens(m.output)}
-              </Text>
+              <Text>{L.modelLine(m.name, m.runs, kTokens(m.input), kTokens(m.output))}</Text>
             ))}
           </Box>
         )}
 
         {isHidden && useBand && (
-          <Button key="show-band" label="안내 줄 다시 보이기" onPress={() => update($, isBandHidden, () => false)} />
+          <Button key="show-band" label={L.showBand} onPress={() => update($, isBandHidden, () => false)} />
         )}
       </Box>
     )

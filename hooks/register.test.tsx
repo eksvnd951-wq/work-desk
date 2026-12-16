@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { normPath, parseConversions, urlKeys } from './dedupe'
 import { themeProblems } from './register'
+import { resolveLang } from './i18n'
 
 const PANE = {
   plugin: 'work-desk',
@@ -44,6 +45,7 @@ function engine(on: any) {
   on('tool.call', () => ({ result: {} }))
   on('agent.register', (_: any, e: any) => {
     registered.push({ name: e.name, model: e.model })
+    prompts.push(String(e.prompt ?? ''))
     return { value: { agent: `work-desk:${e.name}` } }
   })
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
@@ -67,8 +69,12 @@ let spawned = 0
 let spawnModels: (string | undefined)[] = []
 
 let registered: { name: string; model: string }[] = []
+let prompts: string[] = []
 
-test('the pane counts tool calls and draws the office, on every surface', async ($, on) => {
+// 기본값 auto는 실행 환경의 로캘을 따르므로, 한국어 화면을 보는 테스트는 ko로 고정
+const KO = { options: { language: 'ko' } } as const
+
+test('the pane counts tool calls and draws the office, on every surface', KO, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'ls' })
@@ -100,7 +106,7 @@ test('the pane counts tool calls and draws the office, on every surface', async 
   await desk.unmount()
 })
 
-test('the band shows folder and context, and hides', async ($, on) => {
+test('the band shows folder and context, and hides', KO, async ($, on) => {
   engine(on)
   const BAND = {
     plugin: 'work-desk',
@@ -126,7 +132,7 @@ test('the band shows folder and context, and hides', async ($, on) => {
 
 const COMPOSE = { model: 'claude-opus-5-5', promptModel: 'claude-opus-5-5', surfaces: ['desktop'], outputStyle: null, traits: [] } as const
 
-test('the split guidance is added only where the Agent tool is offered', async ($, on) => {
+test('the split guidance is added only where the Agent tool is offered', KO, async ($, on) => {
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
   const withAgent = await $.prompt.compose({ ...COMPOSE, tools: ['Agent', 'Read'] })
   expect(withAgent.sections.map(s => s.id)).toContain('work-desk:split')
@@ -134,7 +140,7 @@ test('the split guidance is added only where the Agent tool is offered', async (
   expect(without.sections.map(s => s.id)).not.toContain('work-desk:split')
 })
 
-test('the split guidance can be turned off', { options: { split: false } }, async ($, on) => {
+test('the split guidance can be turned off', { options: { language: 'ko', split: false } }, async ($, on) => {
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
   const r = await $.prompt.compose({ ...COMPOSE, tools: ['Agent'] })
   expect(r.sections.map(s => s.id)).not.toContain('work-desk:split')
@@ -144,7 +150,7 @@ test('Desktop paints the theme', () => {
   expect(themeProblems.filter(l => l.startsWith("Desktop won't paint"))).toEqual([])
 })
 
-test('four role agents register with their models', async ($, on) => {
+test('four role agents register with their models', KO, async ($, on) => {
   registered = []
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -156,7 +162,7 @@ test('four role agents register with their models', async ($, on) => {
   ])
 })
 
-test('writer and reviewer models are set apart', { options: { writerModel: 'sonnet', reviewerModel: 'opus' } }, async ($, on) => {
+test('writer and reviewer models are set apart', { options: { language: 'ko', writerModel: 'sonnet', reviewerModel: 'opus' } }, async ($, on) => {
   registered = []
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -164,7 +170,7 @@ test('writer and reviewer models are set apart', { options: { writerModel: 'sonn
   expect(registered.find(r => r.name === 'reviewer')?.model).toBe('opus')
 })
 
-test('the pane shows delegation by role and use by model', async ($, on) => {
+test('the pane shows delegation by role and use by model', KO, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Agent', subagent_type: 'work-desk:scout', description: 'find', prompt: 'find files' } as any)
@@ -181,7 +187,7 @@ test('the pane shows delegation by role and use by model', async ($, on) => {
   await ui.unmount()
 })
 
-test('savings: agent work priced at the main model, and tokens read outside the main context', async ($, on) => {
+test('savings: agent work priced at the main model, and tokens read outside the main context', KO, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const usage = (model: string, out: number) => ({
@@ -194,7 +200,7 @@ test('savings: agent work priced at the main model, and tokens read outside the 
   expect(String((out as any).text)).toContain('절약(추정): $0.010 (Opus 단가 기준) · 대신 읽음 1k 토큰 · 보고로 받음 약 6 · 에이전트 1회')
 })
 
-test('a memo posted in one session reaches the other session once, as hidden context', async ($, on) => {
+test('a memo posted in one session reaches the other session once, as hidden context', KO, async ($, on) => {
   engine(on)
   sessionId = 'session-A'
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -208,7 +214,7 @@ test('a memo posted in one session reaches the other session once, as hidden con
   sessionId = 'session-A'
 })
 
-test('the flow shows who handed what to whom, live', async ($, on) => {
+test('the flow shows who handed what to whom, live', KO, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.turn.start({ text: '보고서 정리', turnId: 'm1' } as any)
@@ -232,7 +238,7 @@ test('the flow shows who handed what to whom, live', async ($, on) => {
   await done.unmount()
 })
 
-test('a memo addressed to a folder reaches only the session working there, as a request', async ($, on) => {
+test('a memo addressed to a folder reaches only the session working there, as a request', KO, async ($, on) => {
   engine(on)
   sessionId = 'session-A'
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -251,7 +257,7 @@ test('a memo addressed to a folder reaches only the session working there, as a 
   sessionId = 'session-A'
 })
 
-test('a finished draft comes back with the next step of the chain', async ($, on) => {
+test('a finished draft comes back with the next step of the chain', KO, async ($, on) => {
   engine(on)
   on('agent.report', (_: any, e: any) => ({ text: e.text }))
   const r = await $.agent.report({ agentId: 'w1', subagentType: 'work-desk:writer', provider: { plugin: 'work-desk' }, status: 'completed', text: '초안 작성함' } as any)
@@ -261,7 +267,7 @@ test('a finished draft comes back with the next step of the chain', async ($, on
   expect((nested as any).text).toBe('하위')
 })
 
-test('the flow marks a hand-off from the writer to the reviewer', async ($, on) => {
+test('the flow marks a hand-off from the writer to the reviewer', KO, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.turn.start({ text: '초안', turnId: 'm1' } as any)
@@ -279,7 +285,7 @@ test('the flow marks a hand-off from the writer to the reviewer', async ($, on) 
   await desk.unmount()
 })
 
-test('built-in agents follow the split unless the call names a model', async ($, on) => {
+test('built-in agents follow the split unless the call names a model', KO, async ($, on) => {
   engine(on)
   spawnModels = []
   const base = { prompt: 'p', description: 'd', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'claude-opus-5-5', fork: false, background: false, tool_use_id: 't' }
@@ -292,7 +298,7 @@ test('built-in agents follow the split unless the call names a model', async ($,
   expect(spawnModels).toEqual(['haiku', 'sonnet', 'opus', 'opus', undefined, undefined])
 })
 
-test('routing of built-in agents can be turned off', { options: { routeBuiltins: false } }, async ($, on) => {
+test('routing of built-in agents can be turned off', { options: { language: 'ko', routeBuiltins: false } }, async ($, on) => {
   engine(on)
   spawnModels = []
   await $.agent.spawn({ prompt: 'p', description: 'd', subagentType: 'Explore', provider: { plugin: 'engine' }, parentModel: 'x', fork: false } as any)
@@ -329,7 +335,7 @@ async function start($: any, isInteractive = true) {
   await $.session.start({ cwd: '/', surface: isInteractive ? 'terminal' : null, isInteractive })
 }
 
-test('another session converting the same document gets the .md as a notice, not a refusal', async ($, on) => {
+test('another session converting the same document gets the .md as a notice, not a refusal', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -351,7 +357,7 @@ test('another session converting the same document gets the .md as a notice, not
   }
 })
 
-test('the same session is sent to its own .md, may insist once, and is stopped again after 10 minutes', async ($, on) => {
+test('the same session is sent to its own .md, may insist once, and is stopped again after 10 minutes', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -376,7 +382,7 @@ test('the same session is sent to its own .md, may insist once, and is stopped a
   }
 })
 
-test('a session nobody is watching gets the notice only', async ($, on) => {
+test('a session nobody is watching gets the notice only', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -391,7 +397,7 @@ test('a session nobody is watching gets the notice only', async ($, on) => {
   }
 })
 
-test('a Read of some pages gets the notice only', async ($, on) => {
+test('a Read of some pages gets the notice only', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -406,7 +412,7 @@ test('a Read of some pages gets the notice only', async ($, on) => {
   }
 })
 
-test('a changed original (new modification time) gets no notice', async ($, on) => {
+test('a changed original (new modification time) gets no notice', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -423,7 +429,7 @@ test('a changed original (new modification time) gets no notice', async ($, on) 
   }
 })
 
-test('a deleted .md gets no notice', async ($, on) => {
+test('a deleted .md gets no notice', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -440,7 +446,7 @@ test('a deleted .md gets no notice', async ($, on) => {
   }
 })
 
-test('an .md overwritten by another document no longer counts for the first one', async ($, on) => {
+test('an .md overwritten by another document no longer counts for the first one', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -459,7 +465,7 @@ test('an .md overwritten by another document no longer counts for the first one'
   }
 })
 
-test('piped output and an .md older than the call are not recorded', async ($, on) => {
+test('piped output and an .md older than the call are not recorded', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -476,7 +482,7 @@ test('piped output and an .md older than the call are not recorded', async ($, o
   }
 })
 
-test('duplicate-work notices can be turned off', { options: { dedupe: false } }, async ($, on) => {
+test('duplicate-work notices can be turned off', { options: { language: 'ko', dedupe: false } }, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -491,7 +497,7 @@ test('duplicate-work notices can be turned off', { options: { dedupe: false } },
   }
 })
 
-test('the tool still runs when the file system refuses', async ($, on) => {
+test('the tool still runs when the file system refuses', KO, async ($, on) => {
   try {
     engine(on)
     files = fresh()
@@ -507,7 +513,7 @@ test('the tool still runs when the file system refuses', async ($, on) => {
   }
 })
 
-test('the tool still runs when the store fails', async ($, on) => {
+test('the tool still runs when the store fails', KO, async ($, on) => {
   try {
     on('session.cwd', () => ({ value: 'C:\\work\\proj-a' }))
     on('session.id', () => ({ value: 'session-A' }))
@@ -531,7 +537,7 @@ test('the tool still runs when the store fails', async ($, on) => {
   }
 })
 
-test('a web search done in another session comes back with where and when', async ($, on) => {
+test('a web search done in another session comes back with where and when', KO, async ($, on) => {
   try {
     engine(on)
     asSession('session-A', 'proj-a')
@@ -574,4 +580,106 @@ test('paths, markitdown commands and search addresses are read alike across spel
   expect(search).not.toContain('sig=')
   expect(search).not.toContain('key=')
   expect(urlKeys(`https://example.com/${'x'.repeat(400)}`)[0]?.key.length).toBeLessThan(301)
+})
+
+// ── 언어 설정 (language: en / ja / zh) ───────────────────────────────────
+const EN = { options: { language: 'en' } } as const
+const HANGUL = /[가-힣]/
+const BAND_PROPS = {
+  plugin: 'work-desk',
+  component: 'AbovePrompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 100, scroll: { offset: 0, bodyRows: 5 }, view: {} },
+} as const
+
+test('English: the band line and the pane have no Korean', EN, async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND_PROPS, surface: 'desktop' })
+  const line = String((await band.find({ type: 'Text', text: /Context/ }))?.text ?? '')
+  expect(line).toContain('Context 25%')
+  expect(line).toContain('5-hour limit 12%')
+  expect(line).toContain('💰 saved')
+  expect(HANGUL.test(line)).toBe(false)
+  await band.unmount()
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /^Office \(live\)$/ })) !== undefined).toBe(true)
+  expect((await ui.find({ type: 'Text', text: /^Shared memo board \(all sessions\)$/ })) !== undefined).toBe(true)
+  expect((await ui.find({ type: 'Text', text: /^○ Lead/ }))?.text).toBe('○ Lead (Review · Fable): idle')
+  const texts = (await ui.findAll({ type: 'Text' })).map((x: any) => String(x?.text ?? ''))
+  expect(texts.filter(t => HANGUL.test(t))).toEqual([])
+  await ui.unmount()
+
+  // 데스크톱 그림(사무실 장면·대시보드)에도 한글이 없음
+  const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const sources = (await desk.findAll({ type: 'Svg' })).map((x: any) => String(x?.props?.source ?? ''))
+  expect(sources.some(x => x.includes('Director'))).toBe(true)
+  expect(sources.filter(x => HANGUL.test(x)).length).toBe(0)
+  await desk.unmount()
+})
+
+test('English: /memo replies in English', EN, async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.command.run({ command: 'memo', args: 'report due 12-10 18:00', origin: { kind: 'composer' } } as any)
+  expect(String((out as any).text)).toBe('Posted to the memo board: report due 12-10 18:00')
+  const ask = await $.command.run({ command: 'memo', args: '@other-project redo figure 3', origin: { kind: 'composer' } } as any)
+  expect(String((ask as any).text)).toBe('Request sent to the other-project session: redo figure 3')
+})
+
+test('English: agent prompts and the board guidance do not ask for Korean', EN, async ($, on) => {
+  prompts = []
+  engine(on)
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(prompts.length).toBe(4)
+  for (const p of prompts) {
+    expect(p).not.toContain('Korean')
+    expect(HANGUL.test(p)).toBe(false)
+    expect(p).toContain("in the user's language")
+  }
+  const r = await $.prompt.compose({ ...COMPOSE, tools: ['Agent', 'Read'] })
+  const share = r.sections.find(s => s.id === 'work-desk:share')?.text ?? ''
+  expect(share).toContain("one specific line in the user's language")
+  expect(share).not.toContain('Korean')
+})
+
+test('English: the duplicate-work notice is in English', EN, async ($, on) => {
+  try {
+    engine(on)
+    files = fresh()
+    await start($)
+    asSession('session-A', 'proj-a')
+    await $.tool.call({ tool: 'Bash', command: CONVERT_A } as any)
+    asSession('session-B', 'proj-b')
+    const note = noteOf(await $.tool.call({ tool: 'PowerShell', command: CONVERT_B } as any))
+    expect(note).toContain('[work-desk duplicate notice]')
+    expect(note).toContain('the proj-a session')
+    expect(note).toContain(MD_A_SHOWN)
+    expect(note).not.toContain('중복 알림')
+  } finally {
+    restore()
+  }
+})
+
+test('Japanese: the band line', { options: { language: 'ja' } }, async ($, on) => {
+  engine(on)
+  const band = await $.ui.mount({ ...BAND_PROPS, surface: 'desktop' })
+  const line = String((await band.find({ type: 'Text', text: /コンテキスト/ }))?.text ?? '')
+  expect(line).toContain('コンテキスト 25%')
+  expect(line).toContain('5時間上限 12%')
+  expect(HANGUL.test(line)).toBe(false)
+  await band.unmount()
+})
+
+test('Chinese: /memo replies in Chinese', { options: { language: 'zh' } }, async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.command.run({ command: 'memo', args: '12-10 截止', origin: { kind: 'composer' } } as any)
+  expect(String((out as any).text)).toBe('已发布到便签板: 12-10 截止')
+})
+
+test('resolveLang: auto는 지원 언어 중 하나, 명시한 ja는 그대로', () => {
+  expect(['ko', 'en', 'ja', 'zh']).toContain(resolveLang('auto'))
+  expect(resolveLang('ja')).toBe('ja')
 })

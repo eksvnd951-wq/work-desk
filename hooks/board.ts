@@ -4,6 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { BoardNote } from '../types'
+import { L } from './i18n'
 
 const KEY = 'board'
 const MAX_NOTES = 40
@@ -39,7 +40,7 @@ async function writeNotes($: EngineInterface, change: (notes: BoardNote[]) => Bo
       return
     }
   }
-  throw new Error('메모판 저장 실패 (다른 세션과 동시에 씀)')
+  throw new Error(L.boardSaveFailed)
 }
 
 const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
@@ -99,8 +100,8 @@ export async function checkBoard($: EngineInterface, showToast: boolean): Promis
     const asks = fresh.filter(n => n.to)
     const last = asks.length > 0 ? asks[asks.length - 1] : fresh[fresh.length - 1]
     if (!last) return
-    const more = fresh.length > 1 ? ` 외 ${fresh.length - 1}건` : ''
-    const head = last.to ? `요청 도착 (${last.from} → 이 세션)` : `메모판 (${last.from})`
+    const more = fresh.length > 1 ? L.toastMore(fresh.length - 1) : ''
+    const head = last.to ? L.toastRequest(last.from) : L.toastNote(last.from)
     $.ui.toast(`${head}: ${last.text.slice(0, 60)}${more}`, { timeoutMs: 8000 })
   }
 }

@@ -2,17 +2,34 @@
 // 자리는 늘 그대로 있고, 일이 들어오면 그 자리의 불이 켜지는 방식이라 화면이 흔들리지 않음.
 import type { FlowNode } from '../types'
 import { seconds, type FlowView } from './flow'
+import { L, textWidth } from './i18n'
+
+const HANGUL = /[가-힯]/
+// 한국어가 아닐 때만 직급 뒤 괄호 앞에 공백
+const sp = (): string => (HANGUL.test(L.title.boss) ? '' : ' ')
 
 export type DeskKey = 'reviewer' | 'writer' | 'worker' | 'scout'
 
+// 직급·역할 이름은 언어 표(L.title, L.duty)에서 읽음
+type Rank = keyof typeof L.title
+const rank = <T extends object>(t: Rank, duty: string, rest: T) => ({
+  get title() {
+    return L.title[t]
+  },
+  get duty() {
+    return L.duty[duty] ?? duty
+  },
+  ...rest,
+})
+
 export const DESKS: { key: DeskKey; title: string; duty: string; color: string }[] = [
-  { key: 'reviewer', title: '팀장', duty: '검토', color: '#b23a30' },
-  { key: 'writer', title: '과장', duty: '작성', color: '#6b4f96' },
-  { key: 'worker', title: '대리', duty: '실무', color: '#a8701a' },
-  { key: 'scout', title: '사원', duty: '탐색', color: '#2e7d4f' },
+  rank('reviewer', 'reviewer', { key: 'reviewer' as const, color: '#b23a30' }),
+  rank('writer', 'writer', { key: 'writer' as const, color: '#6b4f96' }),
+  rank('worker', 'worker', { key: 'worker' as const, color: '#a8701a' }),
+  rank('scout', 'scout', { key: 'scout' as const, color: '#2e7d4f' }),
 ]
-export const INTERN = { title: '인턴', duty: '지원', color: '#4f7c8f', seats: 4 }
-const BOSS = { title: '부장', duty: '지휘', color: '#2b5c8a' }
+export const INTERN = rank('intern', 'intern', { color: '#4f7c8f', seats: 4 })
+const BOSS = rank('boss', 'main', { color: '#2b5c8a' })
 
 // 모드의 역할 에이전트는 제 자리로, 그 밖의 에이전트(Explore·general-purpose·fork 등)는 인턴(null)
 export function deskOf(n: FlowNode): DeskKey | null {
@@ -92,38 +109,38 @@ export function busyDesks(view: FlowView): string | null {
   const st = deskStates(view.nodes)
   const busy = DESKS.filter(d => st[d.key].running.length > 0).map(d => {
     const n = st[d.key].running.length
-    return `${d.title}${n > 1 ? ` ${n}건` : ''}`
+    return `${d.title}${n > 1 ? L.busyCount(n) : ''}`
   })
   const its = interns(view.nodes)
   const ni = its.seats.filter(i => i.node).length
-  if (ni) busy.push(`인턴 ${ni}명${its.extra ? ` (+${its.extra}건 대기)` : ''}`)
-  return busy.length ? `👥 근무 중: ${busy.join(', ')}` : null
+  if (ni) busy.push(L.internsBusy(ni, its.extra))
+  return busy.length ? L.atWork(busy.join(', ')) : null
 }
 
 // 터미널처럼 그림이 없는 화면용
 export function officeLines(view: FlowView, models: DeskModels): string[] {
   const st = deskStates(view.nodes)
   const main = view.nodes.find(n => n.id === 'main')
-  const lines = [`${main?.status === 'running' ? '●' : '○'} 부장(지휘): ${main?.status === 'running' ? `지시 중${main.action ? ` ▸ ${main.action}` : ''}` : '대기'}`]
+  const lines = [`${main?.status === 'running' ? '●' : '○'} ${BOSS.title}${sp()}(${BOSS.duty}): ${main?.status === 'running' ? `${L.directing}${main.action ? ` ▸ ${main.action}` : ''}` : L.idle}`]
   for (const d of DESKS) {
     const s = st[d.key]
-    const head = `${d.title}(${d.duty} · ${s.last?.model || models[d.key]})`
+    const head = `${d.title}${sp()}(${d.duty} · ${s.last?.model || models[d.key]})`
     const cur = s.running[0]
     if (cur) {
       const hand = handFrom(view.nodes, cur)
-      lines.push(`● ${head}: 근무 중${s.running.length > 1 ? ` ${s.running.length}건` : ''} — ${cur.desc} · ${seconds(view.now - cur.startedAt)}${cur.action ? ` ▸ ${cur.action}` : ''}${hand ? ` ← ${hand} 결과 인계` : ''}`)
+      lines.push(`● ${head}: ${L.working}${s.running.length > 1 ? L.busyCount(s.running.length) : ''} — ${cur.desc} · ${seconds(view.now - cur.startedAt)}${` ▸ ${cur.action || L.started}`}${hand ? ` ${L.handoff(hand)}` : ''}`)
     } else if (s.last) {
       const mark = s.last.status === 'failed' ? '✗' : '✓'
-      lines.push(`${mark} ${head}: ${s.last.status === 'failed' ? '실패' : '보고 완료'} — ${s.last.desc} · ${seconds(s.last.endedAt - s.last.startedAt)}`)
+      lines.push(`${mark} ${head}: ${s.last.status === 'failed' ? L.failed : L.reported} — ${s.last.desc} · ${seconds(s.last.endedAt - s.last.startedAt)}`)
     } else {
-      lines.push(`○ ${head}: 대기`)
+      lines.push(`○ ${head}: ${L.idle}`)
     }
   }
   const its = interns(view.nodes).seats.filter(i => i.node)
-  if (!its.length) lines.push(`○ ${INTERN.title} ${INTERN.seats}명(${INTERN.duty}): 대기`)
+  if (!its.length) lines.push(`○ ${L.internIdle(INTERN.title, INTERN.seats, INTERN.duty)}: ${L.idle}`)
   for (const i of its) {
     const n = i.node!
-    lines.push(`● ${INTERN.title}(${i.helps ? `${i.helps} 업무 지원` : INTERN.duty} · ${n.model}): ${n.desc} · ${seconds(view.now - n.startedAt)}${n.action ? ` ▸ ${n.action}` : ''}`)
+    lines.push(`● ${INTERN.title}${sp()}(${i.helps ? L.internHelps(i.helps) : INTERN.duty} · ${n.model}): ${n.desc} · ${seconds(view.now - n.startedAt)}${` ▸ ${n.action || L.started}`}`)
   }
   return lines
 }
@@ -170,7 +187,7 @@ function person(cx: number, cy: number, color: string, active: boolean, boss = f
 }
 
 function pill(x: number, y: number, text: string, fill: string): string[] {
-  const w = text.length * 11 + 14
+  const w = (HANGUL.test(text) ? text.length * 11 : textWidth(text, 11)) + 14 // 한글 글은 예전 폭 그대로
   return [
     `<rect x="${x - w}" y="${y}" width="${w}" height="19" rx="9.5" fill="${fill}"/>`,
     `<text class="pill" x="${x - w / 2}" y="${y + 13.5}" text-anchor="middle">${esc(text)}</text>`,
@@ -195,11 +212,15 @@ export function officeSvg(view: FlowView, width: number, models: DeskModels): st
   const totalDone = DESKS.reduce((a, d) => a + st[d.key].count, 0)
   out.push(`<rect class="room" x="${P}" y="${P}" width="${W - 2 * P}" height="${bossH}" rx="12" stroke="${bossActive ? BOSS.color : 'none'}" stroke-width="2"/>`)
   out.push(...person(P + 34, P + 26, BOSS.color, bossActive, true))
-  out.push(`<text class="ttl" x="${P + 84}" y="${P + 26}">${BOSS.title}</text>`, `<text class="sub" x="${P + 120}" y="${P + 26}">${BOSS.duty} · 이 세션${main?.model ? ` · ${esc(main.model)}` : ''}</text>`)
-  const bossLine = bossActive ? (main?.action ? `▸ ${main.action}` : '업무 지시 중') : '다음 지시 대기'
+  // 직급 이름 뒤에 역할: 한글 두 글자면 늘 36, 긴 이름(영어 등)은 그만큼 뒤로
+  const subX = P + 84 + Math.max(36, Math.ceil(textWidth(BOSS.title, 15)) + 6)
+  const bossSubFull = `${BOSS.duty} · ${L.mainDesc}${main?.model ? ` · ${main.model}` : ''}`
+  const bossSub = HANGUL.test(bossSubFull) ? bossSubFull : fit(bossSubFull, W - P - subX - 100, 11)
+  out.push(`<text class="ttl" x="${P + 84}" y="${P + 26}">${esc(BOSS.title)}</text>`, `<text class="sub" x="${subX}" y="${P + 26}">${esc(bossSub)}</text>`)
+  const bossLine = bossActive ? (main?.action ? `▸ ${main.action}` : L.bossDirecting) : L.bossWaiting
   out.push(`<text class="act" x="${P + 84}" y="${P + 46}">${esc(fit(bossLine, W - P * 2 - 100, 12))}</text>`)
-  out.push(`<text class="sub" x="${P + 84}" y="${P + 65}">근무 중 ${totalRunning}명 · 맡긴 일 ${totalDone}건</text>`)
-  out.push(...pill(W - P - 10, P + 12, bossActive ? '지시 중' : '대기', bossActive ? BOSS.color : IDLE))
+  out.push(`<text class="sub" x="${P + 84}" y="${P + 65}">${esc(L.bossCount(totalRunning, totalDone))}</text>`)
+  out.push(...pill(W - P - 10, P + 12, bossActive ? L.directing : L.idle, bossActive ? BOSS.color : IDLE))
 
   // 직원 자리
   const cols = W >= 600 ? 4 : 2
@@ -230,11 +251,11 @@ export function officeSvg(view: FlowView, width: number, models: DeskModels): st
     out.push(`<rect class="card" x="${x}" y="${y}" width="${cw}" height="${ch}" rx="10" stroke="${active ? d.color : status === 'fail' ? FAIL : ''}" stroke-width="${active ? 2.4 : status === 'fail' ? 1.6 : 1}"/>`)
     out.push(...person(x + 26, y + 26, d.color, active))
     // 이름표
-    out.push(`<text class="ttl" x="${x + 72}" y="${y + 22}">${d.title}</text>`)
-    out.push(`<text class="sub" x="${x + 72}" y="${y + 39}">${d.duty} · ${esc(cur?.model || last?.model || models[d.key])}</text>`)
+    out.push(`<text class="ttl" x="${x + 72}" y="${y + 22}">${esc(fit(d.title, cw - 94, 15))}</text>`)
+    out.push(`<text class="sub" x="${x + 72}" y="${y + 39}">${esc(d.duty)} · ${esc(cur?.model || last?.model || models[d.key])}</text>`)
 
     // 상태 표시
-    const label = active ? (s.running.length > 1 ? `근무 ${s.running.length}건` : '근무 중') : status === 'fail' ? '실패' : status === 'done' ? '보고 완료' : '대기'
+    const label = active ? (s.running.length > 1 ? L.deskBusyN(s.running.length) : L.working) : status === 'fail' ? L.failed : status === 'done' ? L.reported : L.idle
     const tone = active ? d.color : status === 'fail' ? FAIL : status === 'done' ? DONE : IDLE
     if (cw >= 200) out.push(...pill(x + cw - 8, y + 8, label, tone))
     else out.push(`<circle cx="${x + cw - 12}" cy="${y + 14}" r="5" fill="${tone}" class="${active ? 'blink' : ''}"/>`)
@@ -249,16 +270,16 @@ export function officeSvg(view: FlowView, width: number, models: DeskModels): st
     let l3 = ''
     if (cur) {
       l1 = cur.desc
-      l2 = cur.action ? `▸ ${cur.action}` : '시작함'
+      l2 = `▸ ${cur.action || L.started}`
       const hand = handFrom(view.nodes, cur)
-      l3 = hand ? `← ${hand} 결과 인계` : `${d.duty} 진행 중`
+      l3 = hand ? L.handoff(hand) : L.inProgress(d.duty)
     } else if (last) {
       l1 = last.desc
-      l2 = status === 'fail' ? '중단됨' : `걸린 시간 ${seconds(last.endedAt - last.startedAt)}`
+      l2 = status === 'fail' ? L.stopped : L.took(seconds(last.endedAt - last.startedAt))
       const hand = handFrom(view.nodes, last)
-      l3 = hand ? `← ${hand} 결과 받아 처리` : `도구 ${last.tools}회`
+      l3 = hand ? L.handDone(hand) : L.toolsN(last.tools)
     } else {
-      l1 = '아직 맡은 일 없음'
+      l1 = L.noTask
     }
     out.push(`<text class="task" x="${x + 16}" y="${by + 17}">${esc(fit(l1, textW, 12.5))}</text>`)
     if (l2) out.push(`<text class="act" x="${x + 16}" y="${by + 34}">${esc(fit(l2, textW, 11.5))}</text>`)
@@ -266,7 +287,7 @@ export function officeSvg(view: FlowView, width: number, models: DeskModels): st
     if (l3) out.push(`<text class="${isHand ? 'hand' : 'sub'}" x="${x + 16}" y="${by + 50}"${isHand ? ` fill="${d.color}"` : ''}>${esc(fit(l3, textW, 11))}</text>`)
 
     // 아래: 처리 건수
-    const foot = cur ? `${seconds(view.now - cur.startedAt)} 경과 · 처리 ${s.count}건` : `처리 ${s.count}건${s.out ? ` · 출력 ${Math.round(s.out / 100) / 10}k` : ''}`
+    const foot = cur ? L.footRun(seconds(view.now - cur.startedAt), s.count) : L.footDone(s.count, s.out ? `${Math.round(s.out / 100) / 10}k` : '')
     out.push(`<text class="sub" x="${x + 10}" y="${y + ch - 9}">${esc(fit(foot, cw - 20, 11))}</text>`)
   })
 

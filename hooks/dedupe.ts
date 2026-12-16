@@ -15,6 +15,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolCallResult } from 'claude-code'
 
 import { stamp } from './board'
+import { L } from './i18n'
 
 const DOC_KEY = 'dedupe.doc'
 const WEB_KEY = 'dedupe.web'
@@ -32,7 +33,6 @@ const MAX_WEB_PER_CALL = 10
 const MAX_KEY = 300
 const MAX_SRC = 200
 const MAX_LINES = 5
-const HEAD = '[work-desk 중복 알림]'
 
 const DOC_RE = /\.(pdf|docx|doc|hwp|hwpx|xlsx|xls|pptx)$/i
 
@@ -298,7 +298,7 @@ export function urlKeys(raw: string): WebKey[] {
   }
   if (!found) return [plainKey]
   const q = decode(found)
-  return [webKey(`u:${host}${path}?q=${normQuery(q)}`, `${scheme}://${host}${path}?q=${q}`), webKey(`q:${normQuery(q)}`, `검색 "${q}"`)]
+  return [webKey(`u:${host}${path}?q=${normQuery(q)}`, `${scheme}://${host}${path}?q=${q}`), webKey(`q:${normQuery(q)}`, L.search(q))]
 }
 
 const URL_RE = /https?:\/\/[^\s"'`<>\\]+/gi
@@ -329,7 +329,7 @@ async function webKeysOf($: EngineInterface, tool: string, e: DedupeInput, cwd: 
   const query = typeof e.query === 'string' ? e.query.trim() : ''
   const url = typeof e.url === 'string' ? e.url : ''
   const command = typeof e.command === 'string' ? e.command : ''
-  if (tool === 'WebSearch' && query !== '') return [webKey(`q:${normQuery(query)}`, `검색 "${query}"`)]
+  if (tool === 'WebSearch' && query !== '') return [webKey(`q:${normQuery(query)}`, L.search(query))]
   if (tool === 'WebFetch' && url !== '') return urlKeys(url)
   if ((tool === 'Bash' || tool === 'PowerShell') && /ego-browser/i.test(command)) return egoKeys($, command, cwd)
   return []
@@ -338,7 +338,7 @@ async function webKeysOf($: EngineInterface, tool: string, e: DedupeInput, cwd: 
 // ── 판단 ──────────────────────────────────────────────────────────────
 const failed = (r: ToolCallResult): boolean => r.deny !== undefined || r.isError === true
 
-const who = (n: DocEntry | WebEntry, ctx: Ctx): string => (n.session === ctx.me ? '이 세션' : `${n.folder} 세션`)
+const who = (n: DocEntry | WebEntry, ctx: Ctx): string => (n.session === ctx.me ? L.thisSession : L.sessionOf(n.folder))
 
 // 같은 원본(크기·수정 시각 같음)의 변환본 중, .md도 기록 때와 크기·수정 시각이 같은 가장 최근 것
 async function freshDone($: EngineInterface, entries: DocEntry[], key: string, sig: Sig | null): Promise<DocEntry | null> {
@@ -378,10 +378,10 @@ async function docPlan($: EngineInterface, ctx: Ctx, targets: DocTarget[], pure:
       await setEscape($, ek, { passedAt: ctx.now }, ctx.now)
     } else if (pure && ctx.interactive && reachable(prior, ctx)) {
       await setEscape($, ek, { deniedAt: ctx.now }, ctx.now)
-      const tail = '꼭 다시 해야 하면 같은 호출을 한 번 더 하면 그대로 실행되고, 그 뒤 10분 동안 이 파일은 다시 막지 않음'
-      const deny = isConvert
-        ? `${HEAD} 이 파일은 ${who(prior, ctx)}이 ${stamp(prior.at)}에 이미 변환함: ${prior.out}. 다시 변환하지 말고 그 파일을 읽으세요. (원본 ${only.path.abs}와 변환본 모두 그때와 같음. ${tail})`
-        : `${HEAD} 이 문서는 ${who(prior, ctx)}이 ${stamp(prior.at)}에 이미 텍스트로 변환함: ${prior.out}. 원본을 다시 읽지 말고 그 파일을 읽으세요. (원본과 변환본 모두 그때와 같음. ${tail})`
+      const tail = L.denyTail
+      const deny = `${L.dupHead} ${
+        isConvert ? L.denyConvert(who(prior, ctx), stamp(prior.at), prior.out, only.path.abs, tail) : L.denyRead(who(prior, ctx), stamp(prior.at), prior.out, tail)
+      }`
       return { deny, after: async () => null }
     }
   }
@@ -424,7 +424,7 @@ async function docPlan($: EngineInterface, ctx: Ctx, targets: DocTarget[], pure:
         .slice(0, MAX_LINES)
       if (lines.length === 0) return null
       return [
-        `${HEAD} 아래 문서는 이미 텍스트로 변환된 것이 있음 (원본과 변환본 모두 그때와 같음). 다음부터는 다시 변환하거나 원본을 읽지 말고 그 .md를 읽으세요.`,
+        `${L.dupHead} ${L.docNotice}`,
         ...lines,
       ].join('\n')
     },
@@ -445,7 +445,7 @@ async function webPlan($: EngineInterface, ctx: Ctx, keys: WebKey[]): Promise<Pl
     const id = `${n.session}|${n.src}`
     if (shown.has(id)) continue
     shown.add(id)
-    lines.push(`- ${n.src} → ${n.folder} 세션, ${stamp(n.at)}`)
+    lines.push(`- ${n.src} → ${L.sessionOf(n.folder)}, ${stamp(n.at)}`)
     if (lines.length >= MAX_LINES) break
   }
   return {
@@ -464,9 +464,9 @@ async function webPlan($: EngineInterface, ctx: Ctx, keys: WebKey[]): Promise<Pl
       }
       if (lines.length === 0) return null
       return [
-        `${HEAD} 같은 조회를 다른 세션이 최근 7일 안에 이미 함:`,
+        `${L.dupHead} ${L.webHead}`,
         ...lines,
-        '같은 조사를 처음부터 되풀이하지 말고 그 세션의 결론을 먼저 확인하세요: 메모판(read_board), 없으면 work-desk:scout에게 그 폴더 세션의 기록(search_session_transcripts)을 읽게 함. 페이지 내용은 저장하지 않으므로 이번 결과는 그대로 써도 됨.',
+        L.webTail,
       ].join('\n')
     },
   }

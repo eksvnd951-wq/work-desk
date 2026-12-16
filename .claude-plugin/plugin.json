@@ -1,6 +1,6 @@
 {
   "name": "work-desk",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Work-desk mod for Claude Code: splits work across role subagents, shows them in a pixel-art office pane, and shares a memo board across sessions. 작업 데스크: 읽기 편한 테마, 안내 줄, 작업 현황 패널(실시간 작업 흐름도·인계 표시, 계기·막대 대시보드, 카드형 메모판), 토스트, /desk·/memo, 역할별 모델 배분과 자동 인계, 세션 간 메모·요청, 세션 간 중복 작업 알림",
   "author": {
     "name": "eksvnd951-wq"
@@ -11,6 +11,19 @@
   "repository": "https://github.com/eksvnd951-wq/work-desk",
   "types": "./types/index.d.ts",
   "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "언어 / Language",
+      "description": "화면 글과 에이전트 지침의 언어. auto는 시스템 로캘을 따름 (ko·ja·zh, 그 밖은 en) / UI and agent-prompt language; auto follows the system locale (ko, ja, zh, otherwise en)",
+      "options": [
+        "auto",
+        "ko",
+        "en",
+        "ja",
+        "zh"
+      ],
+      "default": "auto"
+    },
     "theme": {
       "type": "boolean",
       "title": "읽기 편한 테마",

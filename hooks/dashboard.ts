@@ -1,5 +1,6 @@
 // ── 패널 대시보드 그림 (데스크톱·모바일의 Svg용) ──────────────────────────
 // 계산은 register.tsx가 하고, 여기서는 받은 값으로 SVG 문자열만 만듦.
+import { L, duration } from './i18n'
 
 export type DashData = {
   // 절약량 추정 (에이전트가 한 번도 안 돌았으면 null)
@@ -22,14 +23,7 @@ export function kTok(n: number): string {
   return String(n)
 }
 
-export function shortTime(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  if (h > 0) return `${h}시간 ${m}분`
-  if (m > 0) return `${m}분 ${s % 60}초`
-  return `${s}초`
-}
+export const shortTime = duration
 
 const level = (pct: number): string => (pct >= 85 ? '#b23a30' : pct >= 70 ? '#a8701a' : '#2e7d4f')
 
@@ -85,10 +79,10 @@ export function statusSvg(d: DashData, width: number): string {
 
   // 수치 칸 4개
   const tiles: [string, string][] = [
-    ['경과 시간', d.elapsedMs === null ? '—' : shortTime(d.elapsedMs)],
-    ['턴', `${d.turns}회`],
-    ['도구 호출', `${d.tools}회`],
-    ['지난 턴', d.lastTurn ? shortTime(d.lastTurn.seconds * 1000) : '—'],
+    [L.tileElapsed, d.elapsedMs === null ? '—' : shortTime(d.elapsedMs)],
+    [L.tileTurns, L.times(d.turns)],
+    [L.tileTools, L.times(d.tools)],
+    [L.tileLast, d.lastTurn ? shortTime(d.lastTurn.seconds * 1000) : '—'],
   ]
   const tw = (W - 8 - 3 * 8) / 4
   tiles.forEach(([label, value], i) => {
@@ -108,16 +102,16 @@ export function statusSvg(d: DashData, width: number): string {
     const money = `${good ? '' : '−'}$${Math.abs(sv.usd) >= 10 ? Math.abs(sv.usd).toFixed(1) : Math.abs(sv.usd).toFixed(2)}`
     out.push(
       `<rect class="card" x="4" y="${y}" width="${W - 8}" height="70" rx="10"/>`,
-      `<text class="sm" x="16" y="${y + 20}">${esc(`절약 (추정, ${sv.main} 단가 기준)`)}</text>`,
+      `<text class="sm" x="16" y="${y + 20}">${esc(L.savedHead(sv.main))}</text>`,
       `<text class="big" x="16" y="${y + 52}" fill="${good ? '#2e7d4f' : '#b23a30'}" style="fill:${good ? '#2e7d4f' : '#b23a30'}">${esc(money)}</text>`,
-      `<text class="sm" x="118" y="${y + 42}">${esc(`대신 읽음 ${kTok(sv.off)} 토큰`)}</text>`,
-      `<text class="sm" x="118" y="${y + 59}">${esc(`보고로 받음 약 ${kTok(sv.report)} · 에이전트 ${sv.runs}회`)}</text>`,
+      `<text class="sm" x="118" y="${y + 42}">${esc(L.readFor(kTok(sv.off)))}</text>`,
+      `<text class="sm" x="118" y="${y + 59}">${esc(L.reportBack(kTok(sv.report), sv.runs))}</text>`,
     )
     y += 80
   }
 
   // 역할 위임 칩
-  out.push(`<text class="h" x="6" y="${y + 14}">역할별 위임</text>`)
+  out.push(`<text class="h" x="6" y="${y + 14}">${esc(L.rolesHead)}</text>`)
   y += 22
   let x = 4
   for (const r of d.roles) {
@@ -151,12 +145,12 @@ export function activitySvg(d: DashData, width: number): string {
     y += 22
   }
   const empty = () => {
-    out.push(`<text class="sm" x="6" y="${y + 13}">아직 없음</text>`)
+    out.push(`<text class="sm" x="6" y="${y + 13}">${esc(L.none)}</text>`)
     y += 24
   }
 
   // 모델별 사용: 입력·출력 막대를 따로 비례
-  heading('모델별 사용 (이 세션, 추정치)')
+  heading(L.modelsHeadDash)
   if (d.models.length === 0) empty()
   const maxIn = Math.max(1, ...d.models.map(m => m.input))
   const maxOut = Math.max(1, ...d.models.map(m => m.output))
@@ -168,13 +162,13 @@ export function activitySvg(d: DashData, width: number): string {
       `<rect class="card" x="4" y="${y}" width="${W - 8}" height="50" rx="8"/>`,
       `<rect x="4" y="${y}" width="5" height="50" rx="2.5" fill="${color}"/>`,
       `<text class="mid" x="16" y="${y + 20}">${esc(clip(m.name, 9))}</text>`,
-      `<text class="sm" x="16" y="${y + 38}">${m.runs}회</text>`,
+      `<text class="sm" x="16" y="${y + 38}">${esc(L.runs(m.runs))}</text>`,
       `<rect class="bg" x="${barX}" y="${y + 9}" width="${barW - 70}" height="9" rx="4.5"/>`,
       `<rect x="${barX}" y="${y + 9}" width="${Math.max(3, ((barW - 70) * m.input) / maxIn)}" height="9" rx="4.5" fill="${color}" opacity="0.45"/>`,
-      `<text class="sm" x="${W - 12}" y="${y + 18}" text-anchor="end">입력 ${kTok(m.input)}</text>`,
+      `<text class="sm" x="${W - 12}" y="${y + 18}" text-anchor="end">${esc(L.input(kTok(m.input)))}</text>`,
       `<rect class="bg" x="${barX}" y="${y + 29}" width="${barW - 70}" height="9" rx="4.5"/>`,
       `<rect x="${barX}" y="${y + 29}" width="${Math.max(3, ((barW - 70) * m.output) / maxOut)}" height="9" rx="4.5" fill="${color}"/>`,
-      `<text class="sm" x="${W - 12}" y="${y + 38}" text-anchor="end">출력 ${kTok(m.output)}</text>`,
+      `<text class="sm" x="${W - 12}" y="${y + 38}" text-anchor="end">${esc(L.output(kTok(m.output)))}</text>`,
     )
     y += 58
   }
@@ -185,6 +179,6 @@ export function activitySvg(d: DashData, width: number): string {
 // 그림 대신 읽는 글 (alt)
 export function dashAlt(d: DashData): string {
   const g = d.gauges.map(x => `${x.label} ${x.pct}%`).join(', ')
-  const sv = d.saved ? `절약 추정 $${d.saved.usd.toFixed(2)}, 대신 읽음 ${kTok(d.saved.off)} 토큰` : ''
-  return [g, `턴 ${d.turns}회, 도구 호출 ${d.tools}회`, sv, d.roles.map(r => `${r.label} ${r.count}`).join(' ')].filter(Boolean).join(' / ')
+  const sv = d.saved ? L.savedAlt(d.saved.usd.toFixed(2), kTok(d.saved.off)) : ''
+  return [g, L.altTurns(d.turns, d.tools), sv, d.roles.map(r => `${r.label} ${r.count}`).join(' ')].filter(Boolean).join(' / ')
 }

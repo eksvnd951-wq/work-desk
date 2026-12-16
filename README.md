@@ -4,7 +4,7 @@
 
 A Claude Code mod that splits work across cheaper and stronger subagent models by role, and shows them working in a pixel-art office next to your chat.
 
-![demo](assets/demo.gif)
+![demo](assets/demo-en.gif)
 
 ## What it does
 
@@ -13,17 +13,17 @@ A Claude Code mod that splits work across cheaper and stronger subagent models b
 
   | Title | Role | Agent | Default model | Typical work |
   |---|---|---|---|---|
-  | 부장 | orchestrator | main session | your model | decides, delegates, merges results |
-  | 팀장 | reviewer | `work-desk:reviewer` | Fable 5.2 | read-only review of code, plans, drafts |
-  | 과장 | writer | `work-desk:writer` | Opus | key paragraphs, designs, code without a settled design |
-  | 대리 | worker | `work-desk:worker` | Sonnet | carries out a fixed plan: conversions, repeated edits, scripts |
-  | 사원 | scout | `work-desk:scout` | Haiku | finds files, pulls facts from documents, web lookups (read-only) |
-  | 인턴 | other agents | Explore, general-purpose, fork, ... | as called | up to 4 interns on the map |
+  | Director (부장) | orchestrator | main session | your model | decides, delegates, merges results |
+  | Lead (팀장) | reviewer | `work-desk:reviewer` | Fable 5.2 | read-only review of code, plans, drafts |
+  | Manager (과장) | writer | `work-desk:writer` | Opus | key paragraphs, designs, code without a settled design |
+  | Associate (대리) | worker | `work-desk:worker` | Sonnet | carries out a fixed plan: conversions, repeated edits, scripts |
+  | Staff (사원) | scout | `work-desk:scout` | Haiku | finds files, pulls facts from documents, web lookups (read-only) |
+  | Intern (인턴) | other agents | Explore, general-purpose, fork, ... | as called | up to 4 interns on the map |
 
-  The titles are Korean office ranks, from department head (부장) and team lead (팀장) down through manager (과장), assistant manager (대리), and staff (사원) to intern (인턴). Default flow is scout, then writer, then worker, then reviewer, then the orchestrator fixes and reports. Independent pieces go to several agents at once, and each agent's report ends with a suggested next step (for example, a finished draft goes to the reviewer). Built-in agents are routed the same way: Explore, web-fetch, claude-code-guide, and statusline-setup run on Haiku, general-purpose runs on Sonnet, and Plan uses the writer model. Calls that already set a model are left alone.
+  The titles are Korean office ranks, shown in English by default: Director (부장), Lead (팀장), Manager (과장), Associate (대리), Staff (사원), and Intern (인턴). Default flow is scout, then writer, then worker, then reviewer, then the orchestrator fixes and reports. Independent pieces go to several agents at once, and each agent's report ends with a suggested next step (for example, a finished draft goes to the reviewer). Built-in agents are routed the same way: Explore, web-fetch, claude-code-guide, and statusline-setup run on Haiku, general-purpose runs on Sonnet, and Plan uses the writer model. Calls that already set a model are left alone.
 - **Shared memo board across sessions.** `/memo text` posts a note that every session sees. `/memo @folder text` sends a request only to the session working in that folder. New notes from other sessions appear as toasts and are passed to Claude on your next prompt (last 7 days, up to 5, once each). Claude and its subagents also post settled decisions, terms, deadlines, and paths on their own (the `share_note` tool) and read the board (`read_board`) before asking you again. Claude is also told to check, in this order, the memo board, other sessions' transcripts (the scout reads them), and project memory before asking you for background.
 - **Duplicate-work alerts across sessions.** If another session already converted a document to `.md` (markitdown), Claude is pointed to that file instead of converting again. In a narrow case it blocks the run before it starts: a re-conversion, or a whole-file `Read` (no offset, limit, or pages) of the original document, also when the earlier conversion was made by the same session. Repeating the same call runs it. If another session ran the same web search or fetched the same URL in the last 7 days, the call still runs, and Claude is told which session did it and when. Query strings, tokens, and login info are removed from non-search URLs before they are stored. Records expire after 30 days.
-- **Band above the prompt.** One line showing folder, context %, 5-hour limit %, who is at work right now (or last turn's time and tool count), and a savings estimate such as `💰 절약 $0.85 · 대신 읽음 120k · 에이전트 3회` ("saved $0.85 · 120k tokens read for you · 3 agent runs"). The estimate is the cost of subagent tokens at the main model's price minus their actual cost, plus how many tokens the subagents read so the main context did not have to. Prices come from a built-in table in `hooks/savings.ts` (list prices per million tokens) and may be out of date.
+- **Band above the prompt.** One line showing folder, context %, 5-hour limit %, who is at work right now (or last turn's time and tool count), and a savings estimate such as `💰 saved $0.85 · 120k read for you · 3 agent runs`. The estimate is the cost of subagent tokens at the main model's price minus their actual cost, plus how many tokens the subagents read so the main context did not have to. Prices come from a built-in table in `hooks/savings.ts` (list prices per million tokens) and may be out of date.
 - **Session dashboard.** Ring gauges for context, 5-hour, and 7-day limits (orange at 70%, red at 85%), turn and tool counts, per-role delegation chips, and token bars per model.
 - **Readable theme** for the desktop app: higher-contrast colors, 15 pt body text, 25 pt line height.
 - **Toasts** for tasks that ran over 90 seconds, context at 70% and 85%, and usage limit at 80%.
@@ -32,10 +32,11 @@ A Claude Code mod that splits work across cheaper and stronger subagent models b
 
 ## Before you install
 
-- **The UI text is Korean.** An English UI is not available yet. Labels, toasts, the band, and the roster are in Korean.
+- **UI language.** Korean, English, Japanese, and Simplified Chinese. By default (`language: auto`) the mod follows your system locale: Korean, Japanese, or Chinese when the locale starts with `ko`, `ja`, or `zh`, otherwise English. Set `language` to pick one (see [Options](#options)). In English the ranks read Director, Lead, Manager, Associate, Staff, and Intern.
+- **Limitations.** Chinese is Simplified only (zh-TW and zh-Hant locales also get Simplified). In the settings screen, only the `language` option is translated; the other option titles and descriptions are Korean only. The `/현황` alias of `/desk` is registered in every language.
 - **Tested on Windows.** macOS and Linux should work with the path changes shown below, but they have not been tested.
 - **Desktop app vs. terminal.** The Claude desktop app (Code tab) shows the graphic office pane. The terminal gets a text version of the same pane.
-- **Language of agents and notes.** Role agents report to the orchestrator in Korean, and board notes are written in Korean. The writer prompt is tuned for research documents (proposals, reports, papers).
+- **Language of agents and notes.** With `language: ko`, role agents report to the orchestrator in Korean bullet style (개조식) and board notes are written in Korean. With `en`, `ja`, or `zh`, agents report in plain concise bullets and board notes are written in the user's language; the Korean-only writing rule is dropped. Text that only Claude reads (agent prompts, tool descriptions, duplicate-work notices) is in English for `en`, `ja`, and `zh`. The writer prompt is tuned for research documents (proposals, reports, papers).
 - **Models.** The reviewer defaults to `claude-fable-5-2`. If your account cannot use it, set `reviewerModel` to `opus` (see [Options](#options)).
 
 ## Install
@@ -75,7 +76,7 @@ Use this if the desktop app does not load marketplace-installed mods.
 
 ## Options
 
-All options are on by default. To change them, add this to `~/.claude/settings.json`:
+All on/off options are on by default. To change them, add this to `~/.claude/settings.json`:
 
 ```json
 "pluginConfigs": {
@@ -89,6 +90,7 @@ Only the keys you list are changed. Changes take effect in new sessions.
 
 | Key | Default | What it controls |
 |---|---|---|
+| `language` | `auto` | UI and agent-prompt language: `auto`, `ko`, `en`, `ja`, `zh`. `auto` follows the system locale (`ko`, `ja`, `zh`, otherwise `en`) |
 | `theme` | `true` | Readable colors and font size in the desktop app |
 | `band` | `true` | Info line above the prompt |
 | `toasts` | `true` | Toasts for long tasks and context or usage limits |
@@ -148,4 +150,4 @@ Threads (`--thread`) are stored under `~/.claude/llm-bridge/threads/`, so a late
 - `hooks/make-colors.js` is a generated file included as is; its header says it was generated from the design system's theme code.
 - License: MIT (see [LICENSE](LICENSE)).
 
-Version 0.9.0. The full changelog is in [README.ko.md](README.ko.md) (Korean).
+Version 0.10.0. The full changelog is in [README.ko.md](README.ko.md) (Korean).

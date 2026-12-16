@@ -3,6 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { FlowNode } from '../types'
+import { L } from './i18n'
 
 const MAX_NODES = 14
 
@@ -11,14 +12,21 @@ export const flow = atom({ plugin: 'work-desk', key: 'flow' } as const, [] as Fl
 export const flowTick = atom({ plugin: 'work-desk', key: 'flowTick' } as const, 0)
 export const paneOpened = atom({ plugin: 'work-desk', key: 'paneOpened' } as const, false)
 
-const OTHER = { label: '기타', color: '#5a5751' }
+// 역할 이름은 언어 표(L.duty)에서 읽음
+const info = (key: string, color: string) => ({
+  get label() {
+    return L.duty[key] ?? key
+  },
+  color,
+})
+const OTHER = info('other', '#5a5751')
 const ROLE_INFO: Record<string, { label: string; color: string }> = {
-  main: { label: '지휘', color: '#2b5c8a' },
-  scout: { label: '탐색', color: '#2e7d4f' },
-  worker: { label: '실무', color: '#a8701a' },
-  writer: { label: '작성', color: '#6b4f96' },
-  reviewer: { label: '검토', color: '#b23a30' },
-  other: { label: '기타', color: '#5a5751' },
+  main: info('main', '#2b5c8a'),
+  scout: info('scout', '#2e7d4f'),
+  worker: info('worker', '#a8701a'),
+  writer: info('writer', '#6b4f96'),
+  reviewer: info('reviewer', '#b23a30'),
+  other: OTHER,
 }
 
 export function roleColor(key: string): string {
@@ -63,7 +71,7 @@ async function ensureMain($: EngineInterface): Promise<void> {
   await change($, nodes =>
     nodes.some(n => n.id === 'main')
       ? nodes
-      : [{ id: 'main', parent: '', role: 'main', type: 'main', model: '', desc: '이 세션', status: 'idle', startedAt: now, endedAt: 0, tools: 0, action: '', outTokens: 0 }, ...nodes],
+      : [{ id: 'main', parent: '', role: 'main', type: 'main', model: '', desc: '', status: 'idle', startedAt: now, endedAt: 0, tools: 0, action: '', outTokens: 0 }, ...nodes],
   )
 }
 
@@ -99,7 +107,7 @@ export async function onSpawn(
     startedAt: now,
     endedAt: 0,
     tools: 0,
-    action: '시작',
+    action: '',
     outTokens: 0,
   }
   // 오래된 끝난 노드부터 밀어냄 (지휘 노드는 남김)
@@ -169,7 +177,8 @@ export async function flowView($: EngineInterface): Promise<FlowView> {
 // ── 그리기 ──────────────────────────────────────────────────────────────
 export function seconds(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
-  return s >= 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s}초`
+  const u = L.unit
+  return s >= 60 ? `${Math.floor(s / 60)}${u.m} ${s % 60}${u.s}` : `${s}${u.s}`
 }
 
 export function roleLabel(n: FlowNode): string {

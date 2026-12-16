@@ -2,7 +2,9 @@ English: [README.md](README.md)
 
 # work-desk (작업 데스크)
 
-Claude 데스크톱 앱 Code 탭과 터미널의 모든 세션에 켜지는 모드. 현재 버전 0.9.0.
+![demo](assets/demo.gif)
+
+Claude 데스크톱 앱 Code 탭과 터미널의 모든 세션에 켜지는 모드. 현재 버전 0.10.0.
 
 - 읽기 편한 테마: 대비를 높인 색, 본문 글자 15pt·줄 간격 25pt (데스크톱 앱)
 - 프롬프트 위 안내 줄: 폴더 · 컨텍스트 % · 5시간 한도 % · 근무 중인 자리(예: `👥 근무 중: 팀장, 인턴`) 또는 지난 턴 시간·도구 수, 절약 추정(`💰 절약 $0.85 · 대신 읽음 120k · 에이전트 3회`; 단가는 `hooks/savings.ts`의 내장 표라 옛 값일 수 있음), [현황 패널] [숨기기] 버튼
@@ -15,7 +17,7 @@ Claude 데스크톱 앱 Code 탭과 터미널의 모든 세션에 켜지는 모�
     - 의자: 의자를 지도 앞층으로 분리해 앉은 사람의 허리를 등받이가 가림(떠 보이지 않게)
     - 근무 표시: 일하는 사람의 이름표 위에 좌우로 오가는 막대
     - 인턴: 4명, 새 인턴 책상에 앉음. 역할 밖 에이전트(Explore, general-purpose, fork 등)와 한 책상에 동시에 몰린 두 번째 일부터 맡음. 맡은 일이 끝날 때까지 같은 자리(자리 배정 저장). 4명을 넘는 일은 근무표 인턴 줄에 "외 N건 대기". 일이 없으면 자리 대기
-    - 같은 직급 에이전트가 여럿 동시에 일하면 이름표 옆에 건수, 근무표에 "외 N건 동시"
+    - 같은 직급 에이전트가 여럿 동시에 일하면 이름표 옆에 건수, 근무표에 "외 N건은 인턴 지원"
     - 머리 위 이름표와 표시(! ? … ♨ z), 아래 근무표 6줄(부장·직원 넷·인턴 한 줄; 직급·역할·모델·지금 하는 일·경과 시간)
     - 패널을 다시 그려도 걷기·동작이 이어지게 지금 시각 기준으로 위상을 맞춤. 움직임을 끈 화면에서는 도착한 자리에 멈춘 그림
   - 직급: 부장 = 주 대화(지휘), 팀장 = 검토(reviewer, Fable), 과장 = 작성(writer, Opus), 대리 = 실무(worker, Sonnet), 사원 = 탐색(scout, Haiku), 인턴 = 역할 밖 에이전트
@@ -49,6 +51,16 @@ Claude 데스크톱 앱 Code 탭과 터미널의 모든 세션에 켜지는 모�
   - 앱 기본 에이전트도 같은 분업: Explore·web-fetch·claude-code-guide → Haiku(사원), general-purpose → Sonnet(대리), Plan → 작성 모델(과장) (호출에 모델을 직접 준 경우, fork, 워크플로 에이전트는 그대로). 역할 밖 에이전트(Explore, general-purpose, fork 등)는 사무실에서 인턴 자리로도 표시됨
   - 에이전트도 메모판을 읽고(read_board) 올림(share_note)
   - 다른 세션 몫의 일은 여기서 다시 하지 않고 `to`(폴더 이름)를 단 메모로 그 세션에 넘김
+
+## 0.10.0 변경
+
+- 화면 언어 선택 추가 (`hooks/i18n.ts`, 설정 항목 `language`, 값 auto·ko·en·ja·zh, 기본 auto)
+  - auto: 시스템 로캘이 ko·ja·zh로 시작하면 그 언어, 그 밖은 영어. 한국어 로캘 PC는 설정을 바꾸지 않아도 지금과 같은 한국어 화면
+  - 바뀌는 범위: 안내 줄, 패널 제목·버튼·입력칸, 근무표·이름표·말풍선, 대시보드 글, 토스트, /desk·/memo 응답, 명령 설명. 명령 이름(/desk, /memo, /현황)은 그대로
+  - 직급 이름: en Director·Lead·Manager·Associate·Staff·Intern, ja 部長·次長·課長·係長·社員·インターン, zh 部长·经理·主管·专员·职员·实习生
+  - Claude가 읽는 글: ko는 이전과 같음(개조식, 한국어 한 줄 메모). en·ja·zh는 역할 에이전트 지침에서 개조식 규칙을 빼고 "plain concise bullets in the user's language", 메모는 "one line in the user's language"로 바꿈. 지침·도구 설명·중복 알림은 en·ja·zh 모두 영어
+  - 이름표 폭: 두 글자 직급은 이전과 같은 16칸, 긴 이름은 글 폭만큼 넓힘. 영어는 근무표 오른쪽 칸을 x 124로 옮김(한국어·일본어·중국어는 96 그대로)
+- 테스트: 기존 29개는 `language: 'ko'`로 고정(테스트 환경 로캘과 무관하게), 언어별 테스트 6개 추가(en 4, ja 1, zh 1)
 
 ## 0.9.0 변경
 
@@ -104,7 +116,8 @@ Claude 데스크톱 앱 Code 탭과 터미널의 모든 세션에 켜지는 모�
 
       "pluginConfigs": { "work-desk": { "options": { "theme": false } } }
 
-  항목: theme(테마), band(안내 줄), toasts(토스트), split(역할별 모델 배분), routeBuiltins(기본 에이전트 모델 배분), writerModel·reviewerModel(작성·검토 모델), board(메모판), boardContext(메모 자동 전달), flowPane(위임 시 패널 자동 열기), dedupe(세션 간 중복 작업 알림)
+  항목: language(언어: auto·ko·en·ja·zh, 기본 auto = 시스템 로캘), theme(테마), band(안내 줄), toasts(토스트), split(역할별 모델 배분), routeBuiltins(기본 에이전트 모델 배분), writerModel·reviewerModel(작성·검토 모델), board(메모판), boardContext(메모 자동 전달), flowPane(위임 시 패널 자동 열기), dedupe(세션 간 중복 작업 알림)
+- 언어 고정: `"options": { "language": "ko" }` (값: auto, ko, en, ja, zh)
 - 작성·검토 모델 바꾸기: `"options": { "writerModel": "claude-fable-5-2", "reviewerModel": "opus" }` (값: opus, claude-fable-5-2, sonnet).
 - 모드 전체 끄기: settings.json의 `env`에서 `CLAUDE_CODE_PLUGIN_DIRS` 줄을 지우고 새 세션 시작
 - 완전히 제거: 위 줄을 지운 뒤 `%USERPROFILE%\.claude\mods\work-desk` 폴더 삭제
