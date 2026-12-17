@@ -4,7 +4,15 @@ import { L, duration } from './i18n'
 
 export type DashData = {
   // 절약량 추정 (에이전트가 한 번도 안 돌았으면 null)
-  saved: { usd: number; off: number; report: number; runs: number; main: string } | null
+  // life: 모든 세션 누적 (since는 표시용 날짜), 아직 기록이 없으면 null
+  saved: {
+    usd: number
+    off: number
+    report: number
+    runs: number
+    main: string
+    life: { usd: number; off: number; runs: number; since: string } | null
+  } | null
   elapsedMs: number | null
   gauges: { label: string; pct: number }[]
   turns: number
@@ -24,6 +32,8 @@ export function kTok(n: number): string {
 }
 
 export const shortTime = duration
+
+const money = (n: number): string => `${n >= 0 ? '' : '−'}$${Math.abs(n) >= 10 ? Math.abs(n).toFixed(1) : Math.abs(n).toFixed(2)}`
 
 const level = (pct: number): string => (pct >= 85 ? '#b23a30' : pct >= 70 ? '#a8701a' : '#2e7d4f')
 
@@ -96,16 +106,21 @@ export function statusSvg(d: DashData, width: number): string {
   y += 68
 
   // 절약 칸 (추정): 에이전트 몫을 주 모델 단가로 쳤을 때와의 차이, 주 대화 밖에서 읽은 토큰
+  // 누적 기록이 있으면 큰 숫자는 모든 세션 누적, 아래 줄에 이 세션
   if (d.saved) {
     const sv = d.saved
-    const good = sv.usd >= 0
-    const money = `${good ? '' : '−'}$${Math.abs(sv.usd) >= 10 ? Math.abs(sv.usd).toFixed(1) : Math.abs(sv.usd).toFixed(2)}`
+    const life = sv.life
+    const big = life ? life.usd : sv.usd
+    const good = big >= 0
+    const head = life ? L.lifeHead(life.since) : L.savedHead(sv.main)
+    const line1 = life ? L.lifeDetail(kTok(life.off), life.runs) : L.readFor(kTok(sv.off))
+    const line2 = life ? L.sessionPart(money(sv.usd), kTok(sv.off), sv.runs) : L.reportBack(kTok(sv.report), sv.runs)
     out.push(
       `<rect class="card" x="4" y="${y}" width="${W - 8}" height="70" rx="10"/>`,
-      `<text class="sm" x="16" y="${y + 20}">${esc(L.savedHead(sv.main))}</text>`,
-      `<text class="big" x="16" y="${y + 52}" fill="${good ? '#2e7d4f' : '#b23a30'}" style="fill:${good ? '#2e7d4f' : '#b23a30'}">${esc(money)}</text>`,
-      `<text class="sm" x="118" y="${y + 42}">${esc(L.readFor(kTok(sv.off)))}</text>`,
-      `<text class="sm" x="118" y="${y + 59}">${esc(L.reportBack(kTok(sv.report), sv.runs))}</text>`,
+      `<text class="sm" x="16" y="${y + 20}">${esc(head)}</text>`,
+      `<text class="big" x="16" y="${y + 52}" fill="${good ? '#2e7d4f' : '#b23a30'}" style="fill:${good ? '#2e7d4f' : '#b23a30'}">${esc(money(big))}</text>`,
+      `<text class="sm" x="118" y="${y + 42}">${esc(line1)}</text>`,
+      `<text class="sm" x="118" y="${y + 59}">${esc(line2)}</text>`,
     )
     y += 80
   }
@@ -180,5 +195,6 @@ export function activitySvg(d: DashData, width: number): string {
 export function dashAlt(d: DashData): string {
   const g = d.gauges.map(x => `${x.label} ${x.pct}%`).join(', ')
   const sv = d.saved ? L.savedAlt(d.saved.usd.toFixed(2), kTok(d.saved.off)) : ''
-  return [g, L.altTurns(d.turns, d.tools), sv, d.roles.map(r => `${r.label} ${r.count}`).join(' ')].filter(Boolean).join(' / ')
+  const life = d.saved?.life ? L.lifeAlt(money(d.saved.life.usd)) : ''
+  return [g, L.altTurns(d.turns, d.tools), sv, life, d.roles.map(r => `${r.label} ${r.count}`).join(' ')].filter(Boolean).join(' / ')
 }

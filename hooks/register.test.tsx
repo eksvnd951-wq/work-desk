@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { normPath, parseConversions, urlKeys } from './dedupe'
 import { themeProblems } from './register'
 import { resolveLang } from './i18n'
+import { clockText, parseProgress } from './progress'
 
 const PANE = {
   plugin: 'work-desk',
@@ -18,7 +19,7 @@ const PANE = {
   },
 } as const
 
-function engine(on: any) {
+function engine(on: any, store?: Record<string, unknown>) {
   on('command.register', () => ({ value: { command: 'desk' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('theme.set', () => ({ value: { isDrawn: true } }))
@@ -33,6 +34,11 @@ function engine(on: any) {
     const f = fileOf(e.path)
     return { value: { kind: 'file', size: f?.size ?? 0, mtimeMs: f?.mtime ?? 0, isLink: false } }
   })
+  on('fs.read', (_: any, e: any) => {
+    const f = fileOf(e.path)
+    if (fsBroken || f?.text === undefined) throw new Error('ENOENT')
+    return { value: f.text }
+  })
   on('session.usage', () => ({
     value: {
       startedAt: 0,
@@ -42,7 +48,7 @@ function engine(on: any) {
   }))
   clock = mock.clock(on, { now: 90000 })
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
-  on('tool.call', () => ({ result: {} }))
+  on('tool.call', () => ({ result: toolResult }))
   on('agent.register', (_: any, e: any) => {
     registered.push({ name: e.name, model: e.model })
     prompts.push(String(e.prompt ?? ''))
@@ -55,13 +61,16 @@ function engine(on: any) {
   on('prompt.submit', (_: any, e: any) => ({ text: e.text, context: e.context }))
   spawned = 0
   on('agent.spawn', (_: any, e: any) => (spawnModels.push(e.model), { model: e.subagentType === 'work-desk:scout' ? 'claude-haiku-5-5' : 'claude-fable-5-2', agentId: `agent-${++spawned}` }))
-  mock.store(on)
+  mock.store(on, store)
 }
 
 let sessionId = 'session-A'
 const HOME = 'C:\\Users\\me\\Desktop\\my-project'
 let cwd = HOME
-let files: Record<string, { size: number; mtime: number }> = {}
+// text가 있는 파일만 fs.read로 읽힘 (백그라운드 작업 출력)
+let files: Record<string, { size: number; mtime: number; text?: string }> = {}
+// 엔진의 도구 결과 (백그라운드 작업 테스트만 바꿈)
+let toolResult: any = {}
 const fileOf = (p: string) => files[String(p).replace(/\//g, '\\').toLowerCase()]
 let fsBroken = false
 let clock: any
@@ -328,6 +337,7 @@ function restore() {
   cwd = HOME
   files = {}
   fsBroken = false
+  toolResult = {}
 }
 
 // 사람이 보고 있는 세션(isInteractive)인지 session.start로 알려 줌
@@ -677,6 +687,137 @@ test('Chinese: /memo replies in Chinese', { options: { language: 'zh' } }, async
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const out = await $.command.run({ command: 'memo', args: '12-10 截止', origin: { kind: 'composer' } } as any)
   expect(String((out as any).text)).toBe('已发布到便签板: 12-10 截止')
+})
+
+// ── 긴 백그라운드 작업 진행 ─────────────────────────────────────────────
+async function bandLine($: any): Promise<string> {
+  const band = await $.ui.mount({ ...BAND_PROPS, surface: 'desktop' })
+  const line = String((await band.find({ type: 'Text', text: /컨텍스트/ }))?.text ?? '')
+  await band.unmount()
+  return line
+}
+
+const bg = (id: string, path: string) => ({ stdout: '', stderr: '', interrupted: false, backgroundTaskId: id, backgroundOutputPath: path })
+const BG1 = 'C:\\tmp\\tasks\\bg1.output'
+const BG2 = 'C:\\tmp\\tasks\\bg2.output'
+const output = (path: string, text: string, mtime: number) => {
+  files[path.toLowerCase()] = { size: text.length, mtime, text }
+}
+
+test('progress lines: the last tqdm update, epoch forms, a cut line and none', () => {
+  const tq = parseProgress('  0%|          | 0/100 [00:00<?, ?it/s]\r train:  37%|███▋      | 37/100 [00:12<00:20,  3.10it/s]')
+  expect(tq).toEqual({ percent: 37, n: '37', total: '100', elapsed: '00:12', left: '00:20', rate: '3.10it/s', desc: 'train' })
+  expect(clockText(tq?.left)).toBe('0:20')
+  expect(clockText('1:02:03')).toBe('1:02:03')
+  const ep = parseProgress('Epoch [37/100] loss 0.31\nEpoch [38/100] loss 0.29\n')
+  expect([ep?.percent, ep?.n, ep?.total, ep?.desc]).toEqual([38, '38', '100', 'Epoch'])
+  expect(parseProgress('epoch 3/10 done')?.percent).toBe(30)
+  // 쓰는 도중 잘린 tqdm 줄은 a/b로 잘못 읽지 않고 그 앞 줄을 씀
+  expect(parseProgress('[2/4] build\r  3%|▎   | 3/10')?.n).toBe('2')
+  // 경로·날짜·버전 안의 a/b, 진행 줄 없음
+  expect(parseProgress('saved to C:/out/2026/12/17 and v1/2\nhello')).toBe(null)
+  // 진행이 아닌 a/b
+  for (const x of ['3/4 tests passed', '12/17 10:22', 'HTTP 200/404', 'x = 4 / 8']) expect(parseProgress(x)).toBe(null)
+  // ANSI 제어 문자가 앞에 붙은 tqdm 줄
+  expect(parseProgress('\x1b[A train: 40%|████      | 4/10 [00:01<00:02, 3.0it/s]')).toMatchObject({ percent: 40, desc: 'train' })
+})
+
+test('a background job shows in the band, and hides when quiet after 100% and drops when notified', KO, async ($, on) => {
+  try {
+    engine(on)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    toolResult = bg('bg1', BG1)
+    await $.tool.call({ tool: 'Bash', command: 'python train.py', description: '모델 학습', run_in_background: true } as any)
+    output(BG1, ' 10%|█         | 10/100 [00:03<00:27,  3.10it/s]\r 37%|███▋      | 37/100 [00:12<00:20,  3.10it/s]', 1)
+    await clock.advance(3000)
+    expect(await bandLine($)).toContain('⏳ 37% · 0:20 남음')
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect((await pane.find({ type: 'Text', text: /^백그라운드 작업 진행$/ })) !== undefined).toBe(true)
+    await pane.unmount()
+
+    // 끝났다는 알림이 오면 바로 빠짐
+    await $.prompt.submit({
+      text: '<task-notification><task-id>bg1</task-id><status>completed</status></task-notification>',
+      wait: false,
+      origin: { kind: 'task-notification' },
+    } as any)
+    expect(await bandLine($)).not.toContain('⏳')
+
+    // 100% 뒤 2분 동안 출력이 그대로면 빠짐
+    toolResult = bg('bg2', BG2)
+    await $.tool.call({ tool: 'PowerShell', command: 'python render.py' } as any)
+    output(BG2, '[99/100] frame\n[100/100] frame\n', 2)
+    await clock.advance(3000)
+    expect(await bandLine($)).toContain('⏳ 100% · 100/100')
+    await clock.advance(150000)
+    expect(await bandLine($)).not.toContain('⏳')
+    // 새 출력이 생기면 다시 보임
+    output(BG2, '[99/100] frame\n[100/100] frame\n[1/5] next\n', 3)
+    await clock.advance(3000)
+    expect(await bandLine($)).toContain('⏳ 20% · 1/5')
+  } finally {
+    restore()
+  }
+})
+
+test('progress can be turned off', { options: { language: 'ko', progress: false } }, async ($, on) => {
+  try {
+    engine(on)
+    on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    toolResult = bg('bg1', BG1)
+    await $.tool.call({ tool: 'Bash', command: 'python train.py', run_in_background: true } as any)
+    output(BG1, ' 37%|███▋      | 37/100 [00:12<00:20,  3.10it/s]', 1)
+    await clock.advance(3000)
+    expect(await bandLine($)).not.toContain('⏳')
+    const r = await $.prompt.compose({ ...COMPOSE, tools: ['Agent', 'Read'] })
+    expect(r.sections.find(s => s.id === 'work-desk:split')?.text ?? '').not.toContain('tqdm')
+  } finally {
+    restore()
+  }
+})
+
+test('the split guidance asks for tqdm in long background loops', KO, async ($, on) => {
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
+  const r = await $.prompt.compose({ ...COMPOSE, tools: ['Agent', 'Read'] })
+  expect(r.sections.find(s => s.id === 'work-desk:split')?.text ?? '').toContain('wrap it with tqdm if installed')
+})
+
+// ── 절약 누적 (모든 세션) ───────────────────────────────────────────────
+test('the savings total adds up across sessions in the shared store', KO, async ($, on) => {
+  // 앞 세션들이 남긴 누적: 모든 세션이 같은 $.store를 씀
+  const since = Date.UTC(2026, 11, 17, 12)
+  engine(on, { lifetimeSavings: { saved: 12, off: 3_000_000, runs: 40, since } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const usage = (model: string, out: number) => ({
+    model, input_tokens: 1000, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+  })
+  await $.turn.complete({ answer: '', durationMs: 2000, isAborted: false, turnId: 't1', reason: 'answer', usage: usage('claude-opus-5-5', 1500) } as any)
+  await $.turn.complete({ answer: '찾음: a.md, b.md', durationMs: 1000, isAborted: false, turnId: 't2', agentId: 'a1', reason: 'answer', usage: usage('claude-haiku-5-5', 300) } as any)
+
+  // 이 세션 몫 $0.00975가 누적 $12에 더해짐, 대신 읽음·에이전트 횟수도 누적값
+  expect(await bandLine($)).toContain('💰 누적 절약 $12.0 (이 세션 $0.010) · 대신 읽음 3M · 에이전트 41회')
+  const out = String(((await $.command.run({ command: 'desk', args: '', origin: { kind: 'composer' } } as any)) as any).text)
+  expect(out).toContain('절약(추정): $0.010 (Opus 단가 기준) · 대신 읽음 1k 토큰 · 보고로 받음 약 6 · 에이전트 1회')
+  expect(out).toContain('누적 절약(추정, 모든 세션): $12.0 · 대신 읽음 3M 토큰 · 에이전트 41회 (2026-12-17부터)')
+
+  // 데스크톱 대시보드: 큰 숫자는 누적, 아랫줄에 이 세션
+  const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const status = (await desk.findAll({ type: 'Svg' })).map((x: any) => String(x?.props?.source ?? '')).find(x => x.includes('경과 시간')) ?? ''
+  expect(status).toContain('누적 절약 (추정, 모든 세션, 2026-12-17부터)')
+  expect(status).toContain('이 세션 $0.01')
+  await desk.unmount()
+})
+
+test('the first agent turn starts the total', KO, async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await bandLine($)).toContain('💰 절약 $0.000 · 대신 읽음 0 · 에이전트 0회')
+  const usage = { model: 'claude-haiku-5-5', input_tokens: 1000, output_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  await $.turn.complete({ answer: '', durationMs: 1000, isAborted: false, turnId: 't1', agentId: 'a1', reason: 'answer', usage } as any)
+  await $.turn.complete({ answer: '', durationMs: 1000, isAborted: false, turnId: 't2', agentId: 'a2', reason: 'answer', usage } as any)
+  expect(await bandLine($)).toContain('· 대신 읽음 2k · 에이전트 2회')
+  expect(await bandLine($)).toContain('💰 누적 절약')
 })
 
 test('resolveLang: auto는 지원 언어 중 하나, 명시한 ja는 그대로', () => {

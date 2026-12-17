@@ -23,8 +23,9 @@ A Claude Code mod that splits work across cheaper and stronger subagent models b
   The titles are Korean office ranks, shown in English by default: Director (부장), Lead (팀장), Manager (과장), Associate (대리), Staff (사원), and Intern (인턴). Default flow is scout, then writer, then worker, then reviewer, then the orchestrator fixes and reports. Independent pieces go to several agents at once, and each agent's report ends with a suggested next step (for example, a finished draft goes to the reviewer). Built-in agents are routed the same way: Explore, web-fetch, claude-code-guide, and statusline-setup run on Haiku, general-purpose runs on Sonnet, and Plan uses the writer model. Calls that already set a model are left alone.
 - **Shared memo board across sessions.** `/memo text` posts a note that every session sees. `/memo @folder text` sends a request only to the session working in that folder. New notes from other sessions appear as toasts and are passed to Claude on your next prompt (last 7 days, up to 5, once each). Claude and its subagents also post settled decisions, terms, deadlines, and paths on their own (the `share_note` tool) and read the board (`read_board`) before asking you again. Claude is also told to check, in this order, the memo board, other sessions' transcripts (the scout reads them), and project memory before asking you for background.
 - **Duplicate-work alerts across sessions.** If another session already converted a document to `.md` (markitdown), Claude is pointed to that file instead of converting again. In a narrow case it blocks the run before it starts: a re-conversion, or a whole-file `Read` (no offset, limit, or pages) of the original document, also when the earlier conversion was made by the same session. Repeating the same call runs it. If another session ran the same web search or fetched the same URL in the last 7 days, the call still runs, and Claude is told which session did it and when. Query strings, tokens, and login info are removed from non-search URLs before they are stored. Records expire after 30 days.
-- **Band above the prompt.** One line showing folder, context %, 5-hour limit %, who is at work right now (or last turn's time and tool count), and a savings estimate such as `💰 saved $0.85 · 120k read for you · 3 agent runs`. The estimate is the cost of subagent tokens at the main model's price minus their actual cost, plus how many tokens the subagents read so the main context did not have to. Prices come from a built-in table in `hooks/savings.ts` (list prices per million tokens) and may be out of date.
-- **Session dashboard.** Ring gauges for context, 5-hour, and 7-day limits (orange at 70%, red at 85%), turn and tool counts, per-role delegation chips, and token bars per model.
+- **Band above the prompt.** One line showing folder, context %, 5-hour limit %, who is at work right now (or last turn's time and tool count), the progress of the latest background job (`⏳ 37% · 0:20 left`), and a savings estimate such as `💰 saved $12.4 in total (this session $0.85) · 3.2M read for you · 41 agent runs`. The estimate is the cost of subagent tokens at the main model's price minus their actual cost, plus how many tokens the subagents read so the main context did not have to. The total adds up across all sessions and survives restarts; it starts counting at the first agent turn after 0.11.0 loads (until then the band shows this session alone). Prices come from a built-in table in `hooks/savings.ts` (list prices per million tokens) and may be out of date.
+- **Progress of long background jobs.** When Claude runs a command in the background (Bash or PowerShell), the mod reads the last 8 KB of that command's output file every 3 seconds and picks out the latest progress line: tqdm bars, `epoch 37/100`, `Epoch [37/100]`, `[37/100]`, or `37/100`. The pane shows one bar per job (name, %, n/total, time left), up to 5 jobs. A job is hidden when its output has not changed for 2 minutes after 100% or for 10 minutes otherwise (it shows again when new output arrives), and removed when its finish notification arrives. Claude is told to wrap long loops in tqdm and run them in the background so you can watch them.
+- **Session dashboard.** Ring gauges for context, 5-hour, and 7-day limits (orange at 70%, red at 85%), turn and tool counts, savings (all sessions in large type, this session below), per-role delegation chips, and token bars per model.
 - **Readable theme** for the desktop app: higher-contrast colors, 15 pt body text, 25 pt line height.
 - **Toasts** for tasks that ran over 90 seconds, context at 70% and 85%, and usage limit at 80%.
 - **`/desk`** (also `/현황`) opens the pane and prints a session summary.
@@ -102,6 +103,7 @@ Only the keys you list are changed. Changes take effect in new sessions.
 | `boardContext` | `true` | Passes other sessions' new notes (last 7 days, up to 5) to Claude on your next prompt |
 | `flowPane` | `true` | Opens the pane once, the first time a session delegates to an agent |
 | `dedupe` | `true` | Duplicate-work alerts across sessions |
+| `progress` | `true` | Progress bars for this session's background commands (reads the tail of their output files) |
 
 ## Turn off or uninstall
 
@@ -120,11 +122,14 @@ Only the keys you list are changed. Changes take effect in new sessions.
   - Token usage of the current session, for the band and the savings estimate.
   - File size and modified time of documents and their `.md` conversions, for duplicate alerts.
   - The text of up to 3 ego-browser scripts a command points at (up to 512 KB each), to pick out the URLs they open.
+  - The last 8 KB of the output files of background commands the session itself started (up to 5 at a time), to show their progress. Session state keeps only the job label (the description, or the first 40 characters of the command), the output file path, and the latest progress figures including the tqdm `desc`; no output text is stored. A job whose output stops changing is hidden (2 minutes after 100%, 10 minutes otherwise) and shows again when the file changes; it is removed on its finish notification, when more than 5 jobs pile up, or after 24 hours without change.
+  - Limits: the bars rely on an internal field (`backgroundOutputPath`) of the command result, so they may not show on some builds; nested tqdm bars may alternate; output printed without flush may show late; the all-session savings total can miss a share if three sessions write at the same moment.
 - **Stores, locally, in Claude Code's own plugin store:**
   - Memo board notes (the latest 40; delete one or all from the pane).
   - Duplicate-work records: file paths, and URLs with non-search query strings removed. These expire after 30 days.
   - Web search queries and session id and folder name, with the duplicate-work records.
   - Per-session counters, including paths of recently edited files (up to 8).
+  - One all-sessions savings total (key `lifetimeSavings`: dollars saved, tokens read for you, agent runs, start time).
   - Nothing goes into your project folders.
 - **Pixel art.** `hooks/office-art.ts` is generated, not hand-written. `tools/art/build_art.py` turns the sprite sheets in `tools/art/` into compact SVG strings, so you can rebuild it from the images.
 
@@ -150,4 +155,4 @@ Threads (`--thread`) are stored under `~/.claude/llm-bridge/threads/`, so a late
 - `hooks/make-colors.js` is a generated file included as is; its header says it was generated from the design system's theme code.
 - License: MIT (see [LICENSE](LICENSE)).
 
-Version 0.10.0. The full changelog is in [README.ko.md](README.ko.md) (Korean).
+Version 0.11.0. The full changelog is in [README.ko.md](README.ko.md) (Korean).

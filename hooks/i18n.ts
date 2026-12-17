@@ -174,6 +174,19 @@ const ko = {
   output: (k: string) => `출력 ${k}`,
   savedAlt: (usd: string, off: string) => `절약 추정 $${usd}, 대신 읽음 ${off} 토큰`,
   altTurns: (t: number, n: number) => `턴 ${t}회, 도구 호출 ${n}회`,
+
+  // 누적 절약 (모든 세션)
+  bandLife: (life: string, sess: string, off: string, runs: number) => `💰 누적 절약 ${life} (이 세션 ${sess}) · 대신 읽음 ${off} · 에이전트 ${runs}회`,
+  lifeLine: (usd: string, off: string, runs: number, since: string) =>
+    `누적 절약(추정, 모든 세션): ${usd} · 대신 읽음 ${off} 토큰 · 에이전트 ${runs}회 (${since}부터)`,
+  lifeHead: (since: string) => `누적 절약 (추정, 모든 세션, ${since}부터)`,
+  lifeDetail: (off: string, runs: number) => `대신 읽음 ${off} 토큰 · 에이전트 ${runs}회`,
+  sessionPart: (usd: string, off: string, runs: number) => `이 세션 ${usd} · 대신 읽음 ${off} · 에이전트 ${runs}회`,
+  lifeAlt: (usd: string) => `누적 절약 추정 ${usd}`,
+
+  // 백그라운드 작업 진행
+  jobsHead: '백그라운드 작업 진행',
+  left: (t: string) => `${t} 남음`,
 }
 
 export type Strings = typeof ko
@@ -327,6 +340,16 @@ const en: Strings = {
   output: k => `out ${k}`,
   savedAlt: (usd, off) => `estimated savings $${usd}, ${off} tokens read for you`,
   altTurns: (t, n) => `${t} turns, ${n} tool calls`,
+
+  bandLife: (life, sess, off, runs) => `💰 saved ${life} in total (this session ${sess}) · ${off} read for you · ${runs} agent runs`,
+  lifeLine: (usd, off, runs, since) => `Saved in total (est., all sessions): ${usd} · ${off} tokens read for you · ${runs} agent runs (since ${since})`,
+  lifeHead: since => `Saved in total (est., all sessions, since ${since})`,
+  lifeDetail: (off, runs) => `${off} tokens read for you · ${runs} agent runs`,
+  sessionPart: (usd, off, runs) => `this session ${usd} · ${off} read · ${runs} runs`,
+  lifeAlt: usd => `estimated total savings ${usd}`,
+
+  jobsHead: 'Background jobs',
+  left: t => `${t} left`,
 }
 
 // 일본어·중국어: 화면 글만 옮김. Claude가 읽는 글(지침·도구 설명·중복 알림)은 영어 표를 그대로 씀
@@ -453,6 +476,16 @@ const ja: Strings = {
   output: k => `出力 ${k}`,
   savedAlt: (usd, off) => `節約推定 $${usd}、代わりに読んだ ${off} トークン`,
   altTurns: (t, n) => `ターン ${t}回、ツール呼び出し ${n}回`,
+
+  bandLife: (life, sess, off, runs) => `💰 累計節約 ${life} (このセッション ${sess}) · 代わりに読んだ ${off} · エージェント ${runs}回`,
+  lifeLine: (usd, off, runs, since) => `累計節約(推定、全セッション): ${usd} · 代わりに読んだ ${off} トークン · エージェント ${runs}回 (${since}から)`,
+  lifeHead: since => `累計節約 (推定、全セッション、${since}から)`,
+  lifeDetail: (off, runs) => `代わりに読んだ ${off} トークン · エージェント ${runs}回`,
+  sessionPart: (usd, off, runs) => `このセッション ${usd} · 代わりに読んだ ${off} · エージェント ${runs}回`,
+  lifeAlt: usd => `累計節約推定 ${usd}`,
+
+  jobsHead: 'バックグラウンド処理の進捗',
+  left: t => `残り ${t}`,
 }
 
 const zh: Strings = {
@@ -578,6 +611,16 @@ const zh: Strings = {
   output: k => `输出 ${k}`,
   savedAlt: (usd, off) => `估算节省 $${usd}，代为读取 ${off} token`,
   altTurns: (t, n) => `${t} 轮，工具调用 ${n} 次`,
+
+  bandLife: (life, sess, off, runs) => `💰 累计节省 ${life}（本会话 ${sess}） · 代为读取 ${off} · 智能体 ${runs} 次`,
+  lifeLine: (usd, off, runs, since) => `累计节省（估算，所有会话）：${usd} · 代为读取 ${off} token · 智能体 ${runs} 次（自 ${since} 起）`,
+  lifeHead: since => `累计节省（估算，所有会话，自 ${since} 起）`,
+  lifeDetail: (off, runs) => `代为读取 ${off} token · 智能体 ${runs} 次`,
+  sessionPart: (usd, off, runs) => `本会话 ${usd} · 代为读取 ${off} · 智能体 ${runs} 次`,
+  lifeAlt: usd => `估算累计节省 ${usd}`,
+
+  jobsHead: '后台任务进度',
+  left: t => `剩余 ${t}`,
 }
 
 const TABLES: Record<Lang, Strings> = { ko, en, ja, zh }

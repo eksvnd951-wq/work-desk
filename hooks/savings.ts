@@ -1,6 +1,7 @@
 // ── 절약량 추정 ─────────────────────────────────────────────────────────
 // 에이전트가 한 일을 주 모델이 직접 했다면 들었을 값과 실제 값의 차이,
 // 그리고 에이전트가 대신 읽어 주 대화 문맥에 들어오지 않은 토큰.
+import type { EngineInterface } from 'claude-code'
 
 export type Savings = {
   runs: number // 에이전트 턴 수
@@ -47,6 +48,37 @@ export function addAgentTurn(s: Savings, u: Usage, answer: string): Savings {
 }
 
 export const savedUsd = (s: Savings): number => s.asMain - s.actual
+
+// ── 누적 절약 (모든 세션, 다시 시작해도 남음) ─────────────────────────
+// $.store 키 하나. 이 세션 절약량에 더한 몫을 그대로 더함 (이 버전이 처음 켜진 뒤부터 셈)
+export type Lifetime = { saved: number; off: number; runs: number; since: number }
+const LIFE_KEY = 'lifetimeSavings'
+
+const isLifetime = (v: unknown): v is Lifetime =>
+  typeof v === 'object' && v !== null && ['saved', 'off', 'runs', 'since'].every(k => typeof (v as Record<string, unknown>)[k] === 'number')
+
+export async function readLifetime($: EngineInterface): Promise<Lifetime | null> {
+  try {
+    const v = await $.store.get(LIFE_KEY)
+    return isLifetime(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
+// 다른 세션과 동시에 쓰면 버전을 보고 다시 시도 (board.ts writeNotes와 같은 방식). 저장소를 못 쓰면 이 세션 값만 셈
+export async function addLifetime($: EngineInterface, d: Savings, now: number): Promise<void> {
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const held = await $.store.get(LIFE_KEY, { isVersioned: true })
+      const cur = isLifetime(held.value) ? held.value : { saved: 0, off: 0, runs: 0, since: now }
+      const next: Lifetime = { saved: cur.saved + savedUsd(d), off: cur.off + d.off, runs: cur.runs + d.runs, since: cur.since }
+      if ((await $.store.set(LIFE_KEY, next, { ifVersion: held.version })).isSet) return
+    }
+  } catch {
+    // 누적값은 덤: 실패해도 턴 처리는 계속함
+  }
+}
 
 export function mainLabel(s: Savings): string {
   const f = family(s.mainModel || 'opus')

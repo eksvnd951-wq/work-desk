@@ -32,6 +32,27 @@ export type DeskStats = {
   warned: string[]
 }
 
+// 백그라운드 작업 출력 끝부분에서 읽은 진행 (tqdm·epoch 줄)
+export type JobProgress = {
+  percent: number
+  n: string
+  total: string
+  elapsed?: string
+  left?: string
+  rate?: string
+  desc?: string
+}
+
+// 이 세션이 백그라운드로 돌린 명령: 출력 파일, 마지막으로 바뀐 것을 본 시각, 읽은 진행
+export type BgJob = {
+  id: string
+  path: string
+  label: string
+  startedAt: number
+  p: JobProgress | null
+  hidden?: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'work-desk': {
@@ -52,6 +73,8 @@ declare module 'claude-code' {
       // 세션 간 중복 작업 알림: 사람이 보고 있는 세션인지, 거절 뒤 다시 하기로 한 원본(세션|원본 → 시각)
       dedupeInteractive: boolean
       dedupeEscapes: Record<string, { deniedAt?: number; passedAt?: number }>
+      // 긴 백그라운드 작업 진행 (최근 5개)
+      jobs: Shaped<BgJob[]>
     }
   }
 }

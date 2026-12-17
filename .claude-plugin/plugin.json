@@ -1,6 +1,6 @@
 {
   "name": "work-desk",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Work-desk mod for Claude Code: splits work across role subagents, shows them in a pixel-art office pane, and shares a memo board across sessions. 작업 데스크: 읽기 편한 테마, 안내 줄, 작업 현황 패널(실시간 작업 흐름도·인계 표시, 계기·막대 대시보드, 카드형 메모판), 토스트, /desk·/memo, 역할별 모델 배분과 자동 인계, 세션 간 메모·요청, 세션 간 중복 작업 알림",
   "author": {
     "name": "eksvnd951-wq"
@@ -98,6 +98,12 @@
       "type": "boolean",
       "title": "세션 간 중복 작업 알림",
       "description": "이미 변환한 문서의 .md와 다른 세션이 최근 7일 안에 조회한 웹 검색·주소를 Claude에게 알림 (좁은 조건에서만 변환 전에 거절)",
+      "default": true
+    },
+    "progress": {
+      "type": "boolean",
+      "title": "긴 작업 진행 표시",
+      "description": "이 세션이 백그라운드로 돌린 명령의 출력 끝부분에서 tqdm·epoch 진행 줄을 읽어 현황 패널과 안내 줄에 막대로 표시 / Shows tqdm or epoch progress of this session's background commands in the pane and the info line",
       "default": true
     }
   }

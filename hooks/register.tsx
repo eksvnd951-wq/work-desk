@@ -3,7 +3,7 @@ import type { EngineInterface, Register, SessionUsage, ThemeSetArgs } from 'clau
 
 import type { DeskStats } from '../types'
 import { boardText, checkBoard, contextBlock, initBoard, isForMe, paneNotes, postNote, removeNote, clearNotes, stamp } from './board'
-import { activitySvg, dashAlt, statusSvg } from './dashboard'
+import { activitySvg, dashAlt, kTok as kTokens, statusSvg } from './dashboard'
 import { dedupeCall, setInteractive } from './dedupe'
 import type { DedupeInput } from './dedupe'
 import type { DashData } from './dashboard'
@@ -24,7 +24,9 @@ import { busyDesks, officeLines, officeSvg } from './office'
 import { officeView, officeWalking, sceneAlt, sceneSvgFit, syncOffice } from './scene'
 import type { DeskModels } from './office'
 import { makeColors } from './make-colors.js'
-import { NO_SAVINGS, addAgentTurn, mainLabel, savedUsd, usd } from './savings'
+import { NO_SAVINGS, addAgentTurn, addLifetime, mainLabel, readLifetime, savedUsd, usd } from './savings'
+import type { Lifetime } from './savings'
+import { clockText, dropNotified, pollJobs, runningJobs, trackJob } from './progress'
 import { L, duration, resolveLang, setLang } from './i18n'
 
 // ── 상태 ────────────────────────────────────────────────────────────────
@@ -240,11 +242,7 @@ function modelLabel(id: string): string {
   return id
 }
 
-function kTokens(n: number): string {
-  return n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n)
-}
-
-function splitText(models: Models): string {
+function splitText(models: Models, progress: boolean): string {
   return [
     '# Role split across models (work-desk mod)',
     'You are the orchestrator on the main model. Hand work to the role agents below (Agent tool, subagent_type as named) and pass results between them; keep the conversation with the user, decisions and the final integration yourself.',
@@ -259,6 +257,9 @@ function splitText(models: Models): string {
     'Spread the load instead of queueing everything on one agent: split a job into independent pieces and send them in ONE message so they run at the same time (several scouts on different folders or sources; the writer drafting section 2 while a worker formats section 1; the reviewer checking a finished part while the rest is still being written). One big brief to a single agent is slower and a failure costs more.',
     'A role is a default, not a fence: when the matching agent is already busy and an idle one can do the piece, give it there (a worker may also read and gather facts it needs; a scout may sort or count what it found). Do not push cheap bulk work onto the writer or reviewer model only to keep it busy, and do not split what one short call settles.',
     'Do not delegate what one or two tool calls settle, nor a quick answer to a question. Keep your own context small: read only what you need, do not re-read what is already in context, trim command output.',
+    ...(progress
+      ? ['For a long loop (training, batch processing, rendering), show progress — in Python wrap it with tqdm if installed, otherwise print `[n/total]` lines with flush — and run it in the background (run_in_background), so the work-desk pane can show a progress bar.']
+      : []),
     'Pass results on directly: give the next agent the previous agent\'s findings or file path in its brief, so it does not gather them again. A report may end with a "[work-desk hand-off]" line: it is the suggested next step of the chain; follow it when it fits.',
   ].join('\n')
 }
@@ -308,7 +309,7 @@ async function usageOf($: EngineInterface): Promise<SessionUsage | null> {
   }
 }
 
-async function summaryLines($: EngineInterface): Promise<string[]> {
+async function summaryLines($: EngineInterface, life: Lifetime | null): Promise<string[]> {
   const s = await read($, stats)
   const usage = await usageOf($)
   const cwd = await $.session.cwd()
@@ -328,8 +329,12 @@ async function summaryLines($: EngineInterface): Promise<string[]> {
   lines.push(`${L.delegated}: ${roles} · ${L.duty.other} ${s.byRole.other ?? 0}`)
   const sv = await read($, savings)
   lines.push(L.savedLine(usd(savedUsd(sv)), mainLabel(sv), kTokens(sv.off), kTokens(sv.report), sv.runs))
+  if (life) lines.push(L.lifeLine(usd(life.saved), kTokens(life.off), life.runs, sinceText(life)))
   return lines
 }
+
+// 누적 기록을 시작한 날 (YYYY-MM-DD)
+const sinceText = (life: Lifetime): string => `${new Date(life.since).getFullYear()}-${stamp(life.since).slice(0, 5)}`
 
 async function openPane($: EngineInterface) {
   return $.ui.open({ id: PANE, title: L.paneTitle })
@@ -344,7 +349,7 @@ async function warnOnce($: EngineInterface, show: boolean, key: string, text: st
 
 async function runDesk($: EngineInterface) {
   await openPane($)
-  const lines = await summaryLines($)
+  const lines = await summaryLines($, await readLifetime($))
   return {
     text: [L.deskHead, ...lines.map(l => `  ${l}`)].join('\n'),
     isTextDisplayOnly: true as const,
@@ -378,7 +383,7 @@ async function memoFromPane($: EngineInterface, value: string) {
 }
 
 // 패널 대시보드에 넣을 값
-async function dashData($: EngineInterface): Promise<DashData> {
+async function dashData($: EngineInterface, life: Lifetime | null): Promise<DashData> {
   const s = await read($, stats)
   const usage = await usageOf($)
   const now = await $.clock.now()
@@ -389,7 +394,15 @@ async function dashData($: EngineInterface): Promise<DashData> {
   }
   const sv = await read($, savings)
   return {
-    saved: { usd: savedUsd(sv), off: sv.off, report: sv.report, runs: sv.runs, main: mainLabel(sv) }, // $0이어도 늘 보임
+    // $0이어도 늘 보임
+    saved: {
+      usd: savedUsd(sv),
+      off: sv.off,
+      report: sv.report,
+      runs: sv.runs,
+      main: mainLabel(sv),
+      life: life ? { usd: life.saved, off: life.off, runs: life.runs, since: sinceText(life) } : null,
+    },
     elapsedMs: usage ? now - usage.startedAt : null,
     gauges,
     turns: s.turns,
@@ -425,6 +438,7 @@ export const register: Register = (on, options) => {
   const useFlowPane = options.flowPane !== false
   const useRoute = options.routeBuiltins !== false
   const useDedupe = options.dedupe !== false
+  const useProgress = options.progress !== false
   const pick = (v: unknown, fallback: string): string => (typeof v === 'string' && v !== '' ? v : fallback)
   const models: Models = {
     writer: pick(options.writerModel, 'opus'),
@@ -510,6 +524,7 @@ export const register: Register = (on, options) => {
     $.clock.every(2000, () => void syncNow($)
       .then(async () => tickFlow($, await officeWalking($, await $.clock.now())))
       .catch(() => undefined))
+    if (useProgress) $.clock.every(3000, () => void pollJobs($).catch(() => undefined))
 
     if (useTheme) {
       try {
@@ -544,7 +559,7 @@ export const register: Register = (on, options) => {
     const composed = await next(e)
     if (!e.tools.includes('Agent')) return composed
     const added = [
-      ...(useSplit ? [{ id: 'work-desk:split', text: splitText(models), scope: 'session' as const }] : []),
+      ...(useSplit ? [{ id: 'work-desk:split', text: splitText(models, useProgress), scope: 'session' as const }] : []),
       ...(useBoard ? [{ id: 'work-desk:share', text: shareText(), scope: 'session' as const }] : []),
     ]
     return { sections: [...composed.sections, ...added] }
@@ -552,6 +567,8 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     turnTools = 0
+    // 백그라운드 작업이 끝났다는 알림이면 그 작업을 진행 표시에서 뺌
+    if (useProgress && e.origin?.kind === 'task-notification') await dropNotified($, e.text).catch(() => undefined)
     if (!useBoard || !useBoardContext || e.command || e.isMeta) return next(e)
     const block = await contextBlock($)
     return block ? next({ ...e, context: [...(e.context ?? []), block] }) : next(e)
@@ -601,7 +618,10 @@ export const register: Register = (on, options) => {
 
     // 세션 간 중복 작업 알림: 다른 세션(또는 다시 시작한 같은 세션)이 이미 변환한 문서·이미 조회한 웹 주소를 알려 결과를 다시 쓰게 함
     // (tool.call 훅은 매처 없이 두 번 등록할 수 없어 여기서 이어 부름)
-    return useDedupe ? dedupeCall($, e as unknown as DedupeInput, () => next(e)) : next(e)
+    const r = await (useDedupe ? dedupeCall($, e as unknown as DedupeInput, () => next(e)) : next(e))
+    // 백그라운드로 돌린 명령이면 출력 파일을 기억해 진행을 읽음
+    if (useProgress && (tool === 'Bash' || tool === 'PowerShell')) await trackJob($, e as unknown as { command?: unknown; description?: unknown }, r).catch(() => undefined)
+    return r
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -622,6 +642,11 @@ export const register: Register = (on, options) => {
           byModel: { ...cur.byModel, [name]: { runs: was.runs + 1, input: was.input + input, output: was.output + u.output_tokens } },
         }
       })
+      // 에이전트 턴은 이 세션에 더할 몫을 모든 세션 누적($.store)에도 더함. 누적을 먼저 써서 다시 그릴 때 두 값이 맞게 보임
+      if (e.agentId !== undefined) {
+        const was = await read($, savings)
+        await addLifetime($, addAgentTurn({ ...NO_SAVINGS, mainModel: was.mainModel }, u, e.answer ?? ''), await $.clock.now())
+      }
       // 주 대화 턴이면 주 모델을 기억, 에이전트 턴이면 절약량에 더함
       // lasts: 대화 기록에 함께 저장해, 세션을 다시 시작해도(새 프로세스·이어 열기) 누적값이 0으로 돌아가지 않게 함
       await update($, savings, cur => (e.agentId === undefined ? { ...cur, mainModel: u.model } : addAgentTurn(cur, u, e.answer ?? '')), { lasts: 'transcript' })
@@ -668,8 +693,20 @@ export const register: Register = (on, options) => {
     const busy = busyDesks(await flowView($))
     if (busy) parts.push(busy)
     else if (s.lastTurn) parts.push(L.bandLast(duration(s.lastTurn.seconds * 1000), s.lastTurn.tools))
+    // 가장 최근 백그라운드 작업의 진행
+    const job = useProgress ? (await runningJobs($))[0] : undefined
+    if (job) {
+      const left = clockText(job.p.left)
+      parts.push(`⏳ ${job.p.percent}% · ${left ? L.left(left) : `${job.p.n}/${job.p.total}`}`)
+    }
     const sv = await read($, savings)
-    parts.push(L.bandSaved(usd(savedUsd(sv)), kTokens(sv.off), sv.runs))
+    // 누적 기록이 생긴 뒤에는 모든 세션 누적을 앞에, 이 세션 값을 괄호에
+    const life = await readLifetime($)
+    parts.push(
+      life
+        ? L.bandLife(usd(life.saved), usd(savedUsd(sv)), kTokens(life.off), life.runs)
+        : L.bandSaved(usd(savedUsd(sv)), kTokens(sv.off), sv.runs),
+    )
 
     return (
       <Box flexDirection="row" gap={1}>
@@ -684,7 +721,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Input, Text } = $.ui.resolve(e)
     const s = await read($, stats)
-    const lines = await summaryLines($)
+    const life = await readLifetime($)
+    const lines = await summaryLines($, life)
 
     if (e.props.placement === 'widget') {
       return <Text>{lines.find(l => l.startsWith(L.context)) ?? lines[0]}</Text>
@@ -694,11 +732,13 @@ export const register: Register = (on, options) => {
     const notes = useBoard ? await paneNotes($, 8) : []
     const folder = baseName(await $.session.cwd())
     const view = await flowView($)
-    const d = await dashData($)
+    const d = await dashData($, life)
     const Svg = ($.ui.resolve(e) as unknown as { Svg?: (props: { source: string; alt: string; width?: number }) => JSX.Element }).Svg
     const canDraw = Svg !== undefined && (e.surface === 'desktop' || e.surface === 'mobile')
     const drawWidth = Math.max(320, Math.min(720, e.props.bodyColumns * 8))
     const scene = canDraw ? sceneSvgFit(view, await officeView($), drawWidth, deskModels) : null
+    const running = useProgress ? await runningJobs($) : []
+    const Progress = ($.ui.resolve(e) as unknown as { Progress?: (props: { label: string; value?: number; max?: number; valueText?: string }) => JSX.Element }).Progress
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -715,6 +755,22 @@ export const register: Register = (on, options) => {
             officeLines(view, deskModels).map(l => <Text wrap="truncate-end">{l}</Text>)
           )}
         </Box>
+
+        {running.length > 0 && (
+          <Box flexDirection="column">
+            <Text bold>{L.jobsHead}</Text>
+            {running.map(j => {
+              const left = clockText(j.p.left)
+              const label = j.p.desc ? `${j.label} · ${j.p.desc}` : j.label
+              const figures = [`${j.p.percent}%`, `${j.p.n}/${j.p.total}`, ...(left ? [L.left(left)] : [])].join(' · ')
+              return Progress ? (
+                <Progress key={`job-${j.id}`} label={label} value={j.p.percent} max={100} valueText={figures} />
+              ) : (
+                <Text key={`job-${j.id}`} wrap="truncate-end">{`${label}  ${bar(j.p.percent)} ${figures}`}</Text>
+              )
+            })}
+          </Box>
+        )}
 
         <Box flexDirection="column">
           <Box flexDirection="row" gap={1}>
